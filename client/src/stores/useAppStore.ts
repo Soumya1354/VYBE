@@ -53,7 +53,7 @@ const prefersReduced =
   typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
 export const useAppStore = create<AppState>((set, get) => ({
-  activeView: 'dashboard',
+  activeView: 'chat',
   activeConversationId: null,
   activeGameRoomCode: null,
   conversations: [],

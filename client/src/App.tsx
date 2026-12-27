@@ -1,65 +1,56 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Bell, Menu, Plus } from 'lucide-react';
+import { MessageCircle, Phone, Settings, Users } from 'lucide-react';
 import { useAuthStore } from '@/stores/useAuthStore';
 import { useAppStore } from '@/stores/useAppStore';
 import { api } from '@/lib/api';
 import { getSocket } from '@/lib/socket';
 import { AuthPage } from '@/pages/AuthPage';
-import { DashboardPage } from '@/pages/DashboardPage';
 import { ChatPage } from '@/pages/ChatPage';
-import { FilesPage } from '@/pages/FilesPage';
-import { StudyPage } from '@/pages/StudyPage';
-import { SpacesPage } from '@/pages/SpacesPage';
-import { GamesPage } from '@/pages/GamesPage';
-import { FriendsPage } from '@/pages/FriendsPage';
 import { CallsPage } from '@/pages/CallsPage';
-import { ProfilePage } from '@/pages/ProfilePage';
+import { FriendsPage } from '@/pages/FriendsPage';
 import { SettingsPage } from '@/pages/SettingsPage';
-import { Sidebar } from '@/components/layout/Sidebar';
-import { RightPanel } from '@/components/layout/RightPanel';
 import { CallOverlay } from '@/components/calls/CallOverlay';
 import { CreateGroupModal } from '@/components/modals/CreateGroupModal';
+import { AvatarBadge } from '@/components/ui/AvatarBadge';
 import { ToastStack } from '@/components/ui/ToastStack';
-import type { CallRecord, SpaceRoom, User } from '@/types';
+import type { User } from '@/types';
 
-const VIEW_INDEX: Record<string, string> = {
-  dashboard: '01 // DASHBOARD',
-  chat: '02 // MESSAGES',
-  friends: '03 // FRIENDS',
-  groups: '04 // GROUPS',
-  spaces: '05 // 3D SPACES',
-  study: '06 // STUDY OS',
-  files: '07 // FILES VAULT',
-  calls: '08 // CALLS',
-  games: '09 // ARCADE',
-  profile: '10 // PROFILE',
-  settings: '11 // SETTINGS',
-};
+type SimpleTab = 'chat' | 'calls' | 'friends' | 'settings';
+
+const NAV_ITEMS: { id: SimpleTab; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
+  { id: 'chat', label: 'Chats', icon: MessageCircle },
+  { id: 'calls', label: 'Calls', icon: Phone },
+  { id: 'friends', label: 'Contacts', icon: Users },
+  { id: 'settings', label: 'Settings', icon: Settings },
+];
 
 export default function App() {
   const { user, initialized, init } = useAuthStore();
   const {
     activeView,
     setView,
+    conversations,
     setConversations,
+    activeConversationId,
     setActiveConversation,
     setNotifications,
     addNotification,
-    unreadNotifications,
     setIncomingCall,
     setTyping,
     setPresence,
-    setMobileMenuOpen,
-    studyFocusMode,
     toast,
   } = useAppStore();
 
   const [peers, setPeers] = useState<User[]>([]);
-  const [spaces, setSpaces] = useState<SpaceRoom[]>([]);
-  const [activeCalls, setActiveCalls] = useState<CallRecord[]>([]);
-  const [stats, setStats] = useState({ gamesPlayed: 0, gamesWon: 0, studyMinutes: 0, messagesSent: 0 });
   const [createGroupOpen, setCreateGroupOpen] = useState(false);
-  const [createGroupDefault, setCreateGroupDefault] = useState<'group' | 'study' | 'community'>('group');
+
+  // Keep navigation strictly limited to the 4 simple WhatsApp tabs
+  const currentTab: SimpleTab =
+    activeView === 'calls' || activeView === 'friends' || activeView === 'settings'
+      ? activeView
+      : 'chat';
+
+  const totalUnread = conversations.reduce((sum, c) => sum + (c.unreadCount || 0), 0);
 
   useEffect(() => {
     void init();
@@ -74,13 +65,10 @@ export default function App() {
         api.get('/notifications'),
       ]);
       setPeers(summaryRes.data.communityPeers || []);
-      setSpaces(summaryRes.data.spaces || []);
-      setActiveCalls(summaryRes.data.activeCalls || []);
-      setStats(summaryRes.data.stats || { gamesPlayed: 0, gamesWon: 0, studyMinutes: 0, messagesSent: 0 });
       setConversations(convRes.data.conversations || []);
       setNotifications(notifRes.data.notifications || []);
     } catch {
-      // Handled gracefully
+      // Quietly retry on next socket event or user action
     }
   }, [setConversations, setNotifications]);
 
@@ -93,7 +81,9 @@ export default function App() {
 
     const onNotif = (n: any) => {
       addNotification(n);
-      toast(n.title, n.body, 'info');
+      if (n.type !== 'message') {
+        toast(n.title, n.body, 'info');
+      }
     };
     const onPresence = ({ userId, status }: any) => setPresence(userId, status);
     const onTyping = ({ conversationId, userId, displayName, isTyping }: any) =>
@@ -120,15 +110,14 @@ export default function App() {
     };
   }, [user?.id, refreshData]);
 
+  // Show loading screen while restoring session
   if (!initialized) {
     return (
-      <div className="vybe-ambient-bg flex h-screen items-center justify-center">
-        <div className="flex flex-col items-center gap-3">
-          <div className="flex h-12 w-12 animate-pulse items-center justify-center rounded-2xl bg-[#C6F135] font-display text-2xl font-bold text-[#09090B] shadow-glow">
-            V
-          </div>
-          <p className="vybe-label">Initializing VYBE OS…</p>
+      <div className="flex h-[100dvh] flex-col items-center justify-center bg-[var(--vybe-bg)]">
+        <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-[var(--vybe-accent)] text-white">
+          <MessageCircle className="h-6 w-6 fill-current" />
         </div>
+        <p className="text-sm text-subtle">Loading VYBE…</p>
       </div>
     );
   }
@@ -142,106 +131,145 @@ export default function App() {
     );
   }
 
-  const openGroupCreator = (kind: 'group' | 'study' = 'group') => {
-    setCreateGroupDefault(kind);
-    setCreateGroupOpen(true);
-  };
+  // On mobile, hide bottom tab bar when inside an open chat conversation so it feels like WhatsApp
+  const hideMobileNav = currentTab === 'chat' && Boolean(activeConversationId);
 
   return (
-    <div className="vybe-ambient-bg flex h-screen w-full gap-3 overflow-hidden p-3">
-      {!studyFocusMode && <Sidebar />}
+    <div className="flex h-[100dvh] w-full flex-col overflow-hidden bg-[var(--vybe-bg)] md:flex-row">
+      {/* Desktop slim WhatsApp-style icon rail */}
+      <aside className="hidden h-full w-16 shrink-0 flex-col items-center justify-between border-r border-vybe bg-rail py-3 md:flex">
+        <div className="flex flex-col items-center gap-2">
+          <button
+            onClick={() => {
+              setView('chat');
+              setActiveConversation(null);
+            }}
+            className="mb-3 flex h-10 w-10 items-center justify-center rounded-full bg-[var(--vybe-accent)] text-white"
+            title="VYBE"
+          >
+            <MessageCircle className="h-5 w-5 fill-current" />
+          </button>
 
-      <div className="flex min-w-0 flex-1 flex-col gap-3">
-        {/* Floating HUD Top Bar */}
-        <header className="glass-panel flex h-13 shrink-0 items-center justify-between rounded-2xl px-4 py-2.5">
-          <div className="flex items-center gap-3">
-            {!studyFocusMode && (
+          {NAV_ITEMS.slice(0, 3).map((item) => {
+            const active = currentTab === item.id;
+            return (
               <button
-                onClick={() => setMobileMenuOpen(true)}
-                className="rounded-lg p-1 text-muted hover:text-white lg:hidden"
+                key={item.id}
+                onClick={() => setView(item.id)}
+                title={item.label}
+                className={`relative flex h-11 w-11 items-center justify-center rounded-full transition ${
+                  active
+                    ? 'bg-[var(--vybe-active-row)] text-[var(--vybe-accent)]'
+                    : 'text-subtle hover:bg-[var(--vybe-hover)] hover:text-[var(--vybe-text)]'
+                }`}
               >
-                <Menu className="h-5 w-5" />
+                <item.icon className="h-5 w-5" />
+                {item.id === 'chat' && totalUnread > 0 && (
+                  <span className="absolute right-1.5 top-1.5 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[var(--vybe-accent)] px-1 text-[10px] font-bold text-white">
+                    {totalUnread > 9 ? '9+' : totalUnread}
+                  </span>
+                )}
               </button>
-            )}
-            <span className="flex items-center gap-2 font-mono text-[11px] font-bold tracking-[0.14em] text-[var(--vybe-text)]">
-              <span className="h-2 w-2 rounded-full bg-[var(--vybe-accent)]" />
-              {activeView === 'study' && studyFocusMode ? 'FOCUS SANCTUARY' : VIEW_INDEX[activeView] || activeView}
-            </span>
-          </div>
-          <div className="flex items-center gap-2">
-            <button
-              onClick={() => openGroupCreator('group')}
-              className="hidden items-center gap-1.5 rounded-xl border border-vybe bg-white/[0.04] px-3 py-1.5 font-mono text-[10px] font-bold uppercase tracking-wider text-muted transition hover:border-[var(--vybe-accent)] hover:text-accent sm:inline-flex"
-            >
-              <Plus className="h-3.5 w-3.5" /> New Group
-            </button>
-            <button
-              onClick={() => setView('settings')}
-              className="relative rounded-xl border border-vybe bg-white/[0.04] p-2 text-muted transition hover:text-[var(--vybe-text)]"
-              title="Notifications"
-            >
-              <Bell className="h-4 w-4" />
-              {unreadNotifications > 0 && (
-                <span className="absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full bg-[#FF5D3A] ring-2 ring-[#09090B]" />
-              )}
-            </button>
-          </div>
-        </header>
+            );
+          })}
+        </div>
 
-        {/* Main Workspace Canvas */}
-        <main className="flex-1 overflow-y-auto pr-0.5">
-          {activeView === 'dashboard' && (
-            <DashboardPage
-              peers={peers}
-              spaces={spaces}
-              stats={stats}
-              onOpenCreateGroup={() => openGroupCreator('group')}
-            />
-          )}
-          {activeView === 'chat' && (
-            <ChatPage
-              peers={peers}
-              filterType="all"
-              onOpenCreateGroup={() => openGroupCreator('group')}
-              onRefreshConversations={refreshData}
-            />
-          )}
-          {activeView === 'groups' && (
-            <ChatPage
-              peers={peers}
-              filterType="group"
-              onOpenCreateGroup={() => openGroupCreator('group')}
-              onRefreshConversations={refreshData}
-            />
-          )}
-          {activeView === 'friends' && <FriendsPage />}
-          {activeView === 'spaces' && <SpacesPage />}
-          {activeView === 'study' && <StudyPage onOpenCreateStudyRoom={() => openGroupCreator('study')} />}
-          {activeView === 'files' && <FilesPage />}
-          {activeView === 'calls' && <CallsPage peers={peers} />}
-          {activeView === 'games' && <GamesPage peers={peers} />}
-          {activeView === 'profile' && <ProfilePage />}
-          {activeView === 'settings' && <SettingsPage />}
-        </main>
-      </div>
+        <div className="flex flex-col items-center gap-3">
+          <button
+            onClick={() => setView('settings')}
+            title="Settings"
+            className={`flex h-11 w-11 items-center justify-center rounded-full transition ${
+              currentTab === 'settings'
+                ? 'bg-[var(--vybe-active-row)] text-[var(--vybe-accent)]'
+                : 'text-subtle hover:bg-[var(--vybe-hover)] hover:text-[var(--vybe-text)]'
+            }`}
+          >
+            <Settings className="h-5 w-5" />
+          </button>
+          <button
+            onClick={() => setView('settings')}
+            title={user.displayName}
+            className="rounded-full transition hover:opacity-90"
+          >
+            <AvatarBadge user={user} size="sm" showStatus statusOverride="online" />
+          </button>
+        </div>
+      </aside>
 
-      {!studyFocusMode && activeView !== 'chat' && activeView !== 'groups' && (
-        <RightPanel peers={peers} activeCalls={activeCalls} />
+      {/* Main Content Area */}
+      <main className="min-h-0 min-w-0 flex-1 overflow-hidden">
+        {currentTab === 'chat' && (
+          <ChatPage
+            peers={peers}
+            onOpenCreateGroup={() => setCreateGroupOpen(true)}
+            onRefreshConversations={refreshData}
+          />
+        )}
+        {currentTab === 'calls' && (
+          <div className="h-full overflow-y-auto bg-panel">
+            <CallsPage peers={peers} />
+          </div>
+        )}
+        {currentTab === 'friends' && (
+          <div className="h-full overflow-y-auto bg-panel">
+            <FriendsPage onRefreshConversations={refreshData} />
+          </div>
+        )}
+        {currentTab === 'settings' && (
+          <div className="h-full overflow-y-auto bg-panel">
+            <SettingsPage />
+          </div>
+        )}
+      </main>
+
+      {/* Mobile Bottom Tab Bar (hidden when inside an active chat) */}
+      {!hideMobileNav && (
+        <nav className="pb-safe flex shrink-0 items-center justify-around border-t border-vybe bg-header px-2 pt-1.5 md:hidden">
+          {NAV_ITEMS.map((item) => {
+            const active = currentTab === item.id;
+            return (
+              <button
+                key={item.id}
+                onClick={() => setView(item.id)}
+                className="flex min-w-[64px] flex-col items-center gap-0.5 py-1"
+              >
+                <div
+                  className={`relative flex h-8 w-14 items-center justify-center rounded-full transition ${
+                    active ? 'bg-accent-soft text-[var(--vybe-accent)]' : 'text-subtle'
+                  }`}
+                >
+                  <item.icon className="h-5 w-5" />
+                  {item.id === 'chat' && totalUnread > 0 && (
+                    <span className="absolute right-2.5 top-0 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[var(--vybe-accent)] px-1 text-[10px] font-bold text-white">
+                      {totalUnread > 9 ? '9+' : totalUnread}
+                    </span>
+                  )}
+                </div>
+                <span
+                  className={`text-[11px] font-medium ${
+                    active ? 'text-[var(--vybe-text)]' : 'text-subtle'
+                  }`}
+                >
+                  {item.label}
+                </span>
+              </button>
+            );
+          })}
+        </nav>
       )}
 
       <CreateGroupModal
         open={createGroupOpen}
         onClose={() => setCreateGroupOpen(false)}
         peers={peers}
-        defaultType={createGroupDefault}
         onCreated={async (conv) => {
           await refreshData();
           setActiveConversation(conv.id);
-          setView(conv.type === 'study' ? 'study' : 'chat');
+          setView('chat');
         }}
       />
 
-      <CallOverlay onCallEnded={() => void refreshData()} />
+      <CallOverlay peers={peers} onCallEnded={() => void refreshData()} />
       <ToastStack />
     </div>
   );

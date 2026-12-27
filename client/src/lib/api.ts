@@ -1,6 +1,7 @@
 import axios from 'axios';
 
 const API_URL = import.meta.env.VITE_API_URL || '/api';
+const API_ORIGIN = API_URL.startsWith('http') ? API_URL.replace(/\/api\/?$/, '') : '';
 
 let accessToken: string | null = localStorage.getItem('vybe_access_token');
 
@@ -71,7 +72,7 @@ api.interceptors.response.use(
 
 export function authenticatedFileUrl(url: string, inline = false): string {
   const token = getAccessToken();
-  const base = url.startsWith('http') ? url : url;
+  const base = url.startsWith('http') ? url : `${API_ORIGIN}${url.startsWith('/') ? '' : '/'}${url}`;
   const params = new URLSearchParams();
   if (token) params.set('token', token);
   if (inline) params.set('inline', '1');

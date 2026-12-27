@@ -2,10 +2,10 @@ import React from 'react';
 import type { PresenceStatus, User } from '@/types';
 
 const STATUS_COLORS: Record<PresenceStatus, string> = {
-  online: '#10B981',
-  idle: '#F59E0B',
-  dnd: '#F43F5E',
-  offline: '#64748B',
+  online: '#00a884',
+  idle: '#f59e0b',
+  dnd: '#f15c6d',
+  offline: '#667781',
 };
 
 interface AvatarBadgeProps {
@@ -18,9 +18,9 @@ interface AvatarBadgeProps {
 }
 
 const SIZE_MAP = {
-  xs: 'h-7 w-7 text-[10px]',
-  sm: 'h-8 w-8 text-xs',
-  md: 'h-10 w-10 text-sm',
+  xs: 'h-7 w-7 text-[11px]',
+  sm: 'h-9 w-9 text-xs',
+  md: 'h-11 w-11 text-sm',
   lg: 'h-12 w-12 text-base',
   xl: 'h-20 w-20 text-2xl',
 };
@@ -44,12 +44,12 @@ export const AvatarBadge: React.FC<AvatarBadgeProps> = ({
   const displayName = user?.displayName || name || '?';
   const initials = displayName
     .split(' ')
+    .filter(Boolean)
     .map((p) => p[0])
     .join('')
     .toUpperCase()
     .slice(0, 2);
-  const c1 = user?.avatarConfig?.primaryColor || color || '#7C5CFF';
-  const c2 = user?.avatarConfig?.secondaryColor || '#22D3EE';
+  const bg = user?.avatarConfig?.primaryColor || color || '#00a884';
   const status = (statusOverride || user?.status || 'offline') as PresenceStatus;
 
   return (
@@ -58,21 +58,24 @@ export const AvatarBadge: React.FC<AvatarBadgeProps> = ({
         <img
           src={user.avatarUrl}
           alt={displayName}
-          className={`${SIZE_MAP[size]} rounded-2xl object-cover ring-1 ring-white/10`}
+          className={`${SIZE_MAP[size]} rounded-full object-cover`}
         />
       ) : (
         <div
-          className={`${SIZE_MAP[size]} flex items-center justify-center rounded-2xl font-bold text-white shadow-inner ring-1 ring-white/15`}
-          style={{ background: `linear-gradient(135deg, ${c1}, ${c2})` }}
+          className={`${SIZE_MAP[size]} flex items-center justify-center rounded-full font-semibold text-white`}
+          style={{ backgroundColor: bg }}
         >
-          {initials}
+          {initials || '?'}
         </div>
       )}
-      {showStatus && (
+      {showStatus && status === 'online' && (
         <span
-          className={`${DOT_MAP[size]} absolute -bottom-0.5 -right-0.5 rounded-full border-[#090c14]`}
-          style={{ backgroundColor: STATUS_COLORS[status] || STATUS_COLORS.offline }}
-          title={status}
+          className={`${DOT_MAP[size]} absolute bottom-0 right-0 rounded-full`}
+          style={{
+            backgroundColor: STATUS_COLORS.online,
+            borderColor: 'var(--vybe-panel)',
+          }}
+          title="Online"
         />
       )}
     </div>

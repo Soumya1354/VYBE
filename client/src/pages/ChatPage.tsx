@@ -1,19 +1,20 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ArrowLeft,
   Check,
   CheckCheck,
-  Code2,
+  ChevronDown,
   Download,
   Edit3,
   FileText,
   Forward,
-  Image as ImageIcon,
   Lock,
+  MessageSquarePlus,
   Mic,
+  MoreVertical,
   Paperclip,
   Phone,
   Pin,
-  Plus,
   Reply,
   Search,
   Send,
@@ -21,10 +22,11 @@ import {
   Smile,
   Square,
   Trash2,
+  Users,
   Video,
   X,
 } from 'lucide-react';
-import { format } from 'date-fns';
+import { format, isToday, isYesterday } from 'date-fns';
 import { api, authenticatedFileUrl, formatBytes } from '@/lib/api';
 import { getSocket } from '@/lib/socket';
 import {
@@ -38,32 +40,26 @@ import { useAppStore } from '@/stores/useAppStore';
 import { AvatarBadge } from '@/components/ui/AvatarBadge';
 import type { Conversation, Message, MessageAttachment, User } from '@/types';
 
-const QUICK_EMOJIS = ['👍', '🔥', '❤️', '😂', '💡', '🚀', '✅', '🎉'];
-const STICKERS = [
-  { id: 'gg', label: 'GG Well Played', emoji: '🏆', gradient: 'from-amber-500 to-orange-500' },
-  { id: 'ship', label: 'Ship It!', emoji: '🚀', gradient: 'from-violet-500 to-cyan-400' },
-  { id: 'focus', label: 'Study Mode', emoji: '📚', gradient: 'from-cyan-500 to-blue-500' },
-  { id: 'coffee', label: 'Chai Break', emoji: '☕', gradient: 'from-emerald-500 to-teal-400' },
-  { id: 'brain', label: 'Big Brain', emoji: '🧠', gradient: 'from-pink-500 to-purple-500' },
-  { id: 'bug', label: 'Bug Fixed!', emoji: '🪲', gradient: 'from-rose-500 to-orange-400' },
-];
-const QUICK_GIFS = [
-  { label: 'Coding vibes', url: 'https://media.giphy.com/media/qgQUggAC3Pfv687qPC/giphy.gif' },
-  { label: 'Celebrate', url: 'https://media.giphy.com/media/g9582DNuQppxC/giphy.gif' },
-  { label: 'Thumbs up', url: 'https://media.giphy.com/media/111ebonMs90YLu/giphy.gif' },
-  { label: 'Brain explosion', url: 'https://media.giphy.com/media/26ufdipQqU2lhNA4g/giphy.gif' },
-];
+const EMOJIS = ['😀', '😂', '😍', '🥰', '😎', '🤔', '😅', '😭', '🙏', '👍', '👎', '❤️', '🔥', '🎉', '✅', '💯', '🤝', '🚀', '☕', '💡'];
+const REACTIONS = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
+
+function formatChatTime(dateStr?: string) {
+  if (!dateStr) return '';
+  const d = new Date(dateStr);
+  if (Number.isNaN(d.getTime())) return '';
+  if (isToday(d)) return format(d, 'HH:mm');
+  if (isYesterday(d)) return 'Yesterday';
+  return format(d, 'dd/MM/yy');
+}
 
 interface ChatPageProps {
   peers: User[];
-  filterType?: 'all' | 'group' | 'study';
   onOpenCreateGroup: () => void;
   onRefreshConversations: () => Promise<void>;
 }
 
 export const ChatPage: React.FC<ChatPageProps> = ({
   peers,
-  filterType = 'all',
   onOpenCreateGroup,
   onRefreshConversations,
 }) => {
@@ -82,22 +78,22 @@ export const ChatPage: React.FC<ChatPageProps> = ({
   const [loadingMsgs, setLoadingMsgs] = useState(false);
   const [text, setText] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
+  const [chatFilter, setChatFilter] = useState<'all' | 'unread' | 'groups'>('all');
+  const [showMsgSearch, setShowMsgSearch] = useState(false);
   const [msgSearch, setMsgSearch] = useState('');
+  const [showMoreMenu, setShowMoreMenu] = useState(false);
+  const [showNewChat, setShowNewChat] = useState(false);
+  const [newChatQuery, setNewChatQuery] = useState('');
+  const [menuMsgId, setMenuMsgId] = useState<string | null>(null);
   const [replyTo, setReplyTo] = useState<Message | null>(null);
   const [editingMsg, setEditingMsg] = useState<Message | null>(null);
   const [forwardMsg, setForwardMsg] = useState<Message | null>(null);
   const [showEmojiPicker, setShowEmojiPicker] = useState(false);
-  const [showStickerPicker, setShowStickerPicker] = useState(false);
-  const [showCodeModal, setShowCodeModal] = useState(false);
-  const [codeTitle, setCodeTitle] = useState('');
-  const [codeLang, setCodeLang] = useState('typescript');
-  const [codeBody, setCodeBody] = useState('');
-  const [showPinnedDrawer, setShowPinnedDrawer] = useState(false);
-  const [showMediaDrawer, setShowMediaDrawer] = useState(false);
+  const [showPinned, setShowPinned] = useState(false);
+  const [showMedia, setShowMedia] = useState(false);
   const [safetyModal, setSafetyModal] = useState<string | null>(null);
   const [previewFile, setPreviewFile] = useState<MessageAttachment | null>(null);
   const [uploadProgress, setUploadProgress] = useState<number | null>(null);
-  const [dragActive, setDragActive] = useState(false);
   const [recording, setRecording] = useState(false);
   const [sending, setSending] = useState(false);
 
@@ -105,33 +101,35 @@ export const ChatPage: React.FC<ChatPageProps> = ({
   const audioChunksRef = useRef<Blob[]>([]);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
+  const inputRef = useRef<HTMLInputElement | null>(null);
   const typingTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const visibleConvs = useMemo(() => {
-    return conversations.filter((c) => {
-      if (filterType === 'group' && c.type !== 'group' && c.type !== 'community') return false;
-      if (filterType === 'study' && c.type !== 'study') return false;
-      if (searchQuery && !c.displayName.toLowerCase().includes(searchQuery.toLowerCase())) return false;
-      return true;
-    });
-  }, [conversations, filterType, searchQuery]);
+  const sortedConvs = useMemo(() => {
+    return [...conversations]
+      .sort((a, b) => new Date(b.lastMessageAt || 0).getTime() - new Date(a.lastMessageAt || 0).getTime())
+      .filter((c) => {
+        if (chatFilter === 'unread' && !c.unreadCount) return false;
+        if (chatFilter === 'groups' && c.type === 'dm') return false;
+        if (searchQuery && !c.displayName.toLowerCase().includes(searchQuery.toLowerCase())) return false;
+        return true;
+      });
+  }, [conversations, chatFilter, searchQuery]);
 
   const activeConv: Conversation | null = useMemo(() => {
-    return conversations.find((c) => c.id === activeConversationId) || visibleConvs[0] || null;
-  }, [conversations, activeConversationId, visibleConvs]);
-
-  useEffect(() => {
-    if (!activeConversationId && visibleConvs[0]) {
-      setActiveConversation(visibleConvs[0].id);
-    }
-  }, [activeConversationId, visibleConvs, setActiveConversation]);
+    if (!activeConversationId) return null;
+    return conversations.find((c) => c.id === activeConversationId) || null;
+  }, [conversations, activeConversationId]);
 
   const hydrateMessage = useCallback(
     async (msg: Message, conv: Conversation | null): Promise<Message> => {
       if (msg.type !== 'e2ee' || !msg.encryptedPayload || !user) return msg;
-      const peerKey = conv?.peer?.publicKeyJwk || null;
-      const plain = await decryptDirectMessage(user.id, msg.encryptedPayload, peerKey);
-      return { ...msg, decryptedText: plain };
+      try {
+        const peerKey = conv?.peer?.publicKeyJwk || null;
+        const plain = await decryptDirectMessage(user.id, msg.encryptedPayload, peerKey);
+        return { ...msg, decryptedText: plain || 'Encrypted message (key unavailable on this device)' };
+      } catch {
+        return { ...msg, decryptedText: 'Encrypted message (could not decrypt)' };
+      }
     },
     [user]
   );
@@ -149,7 +147,7 @@ export const ChatPage: React.FC<ChatPageProps> = ({
       const raw: Message[] = res.data.messages || [];
       const hydrated = await Promise.all(raw.map((m) => hydrateMessage(m, activeConv)));
       setMessages(hydrated);
-      await api.post(`/conversations/${activeConv.id}/read`);
+      await api.post(`/conversations/${activeConv.id}/read`).catch(() => {});
       getSocket()?.emit('conversation:join', activeConv.id);
     } catch {
       toast('Could not load messages', undefined, 'error');
@@ -163,10 +161,33 @@ export const ChatPage: React.FC<ChatPageProps> = ({
   }, [loadMessages]);
 
   useEffect(() => {
+    setMenuMsgId(null);
+    setShowMoreMenu(false);
+    setShowMsgSearch(false);
+    setMsgSearch('');
+    setShowPinned(false);
+    setShowMedia(false);
+    setShowEmojiPicker(false);
+    setReplyTo(null);
+    setEditingMsg(null);
+  }, [activeConv?.id]);
+
+  useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages.length, activeConv?.id]);
 
-  // Real-time Socket.IO subscription
+  // Close menus on outside click
+  useEffect(() => {
+    if (!menuMsgId && !showMoreMenu) return;
+    const close = () => {
+      setMenuMsgId(null);
+      setShowMoreMenu(false);
+    };
+    window.addEventListener('click', close);
+    return () => window.removeEventListener('click', close);
+  }, [menuMsgId, showMoreMenu]);
+
+  // Live Socket.IO messages
   useEffect(() => {
     const socket = getSocket();
     if (!socket || !activeConv) return;
@@ -176,7 +197,7 @@ export const ChatPage: React.FC<ChatPageProps> = ({
       const hydrated = await hydrateMessage(msg, activeConv);
       setMessages((prev) => (prev.some((m) => m.id === msg.id) ? prev : [...prev, hydrated]));
       if (msg.senderId !== user?.id) {
-        void api.post(`/conversations/${activeConv.id}/read`);
+        void api.post(`/conversations/${activeConv.id}/read`).catch(() => {});
       }
     };
 
@@ -212,7 +233,7 @@ export const ChatPage: React.FC<ChatPageProps> = ({
         replyToId: replyTo?.id,
       };
 
-      // Use real E2EE on 1:1 DMs when both users have ECDH P-256 public keys!
+      // Use real E2EE on 1:1 DMs when both users have ECDH P-256 keys
       const canE2EE =
         activeConv.type === 'dm' &&
         activeConv.e2eeEnabled &&
@@ -241,6 +262,7 @@ export const ChatPage: React.FC<ChatPageProps> = ({
       setMessages((prev) => (prev.some((m) => m.id === hydrated.id) ? prev : [...prev, hydrated]));
       setText('');
       setReplyTo(null);
+      setShowEmojiPicker(false);
       getSocket()?.emit('typing:stop', { conversationId: activeConv.id });
       void onRefreshConversations();
     } catch (err: any) {
@@ -250,20 +272,23 @@ export const ChatPage: React.FC<ChatPageProps> = ({
     }
   };
 
-  const handleSubmitText = async (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!text.trim() || !activeConv) return;
     if (editingMsg) {
       try {
-        await api.patch(`/conversations/${activeConv.id}/messages/${editingMsg.id}`, { content: text.trim() });
+        await api.patch(`/conversations/${activeConv.id}/messages/${editingMsg.id}`, {
+          content: text.trim(),
+        });
         setEditingMsg(null);
         setText('');
       } catch (err: any) {
-        toast('Edit failed', err?.response?.data?.error || 'Could not edit.', 'error');
+        toast('Edit failed', err?.response?.data?.error || 'Could not edit message.', 'error');
       }
       return;
     }
     await sendMessage({ type: 'text', content: text.trim() });
+    inputRef.current?.focus();
   };
 
   const uploadFiles = async (fileList: FileList | File[]) => {
@@ -271,9 +296,7 @@ export const ChatPage: React.FC<ChatPageProps> = ({
     const form = new FormData();
     Array.from(fileList).forEach((f) => form.append('files', f));
     form.append('conversationId', activeConv.id);
-    if (activeConv.subject) form.append('subject', activeConv.subject);
-
-    setUploadProgress(1);
+    setUploadProgress(5);
     try {
       const res = await api.post('/files/upload', form, {
         headers: { 'Content-Type': 'multipart/form-data' },
@@ -296,14 +319,15 @@ export const ChatPage: React.FC<ChatPageProps> = ({
         }));
         await sendMessage({
           type: 'file',
-          content: attachments.length === 1 ? attachments[0].name : `${attachments.length} files shared`,
+          content: attachments.length === 1 ? attachments[0].name : `${attachments.length} files`,
           attachments,
         });
       }
     } catch (err: any) {
-      toast('Upload failed', err?.response?.data?.error || 'File rejected.', 'error');
+      toast('Upload failed', err?.response?.data?.error || 'Could not upload file.', 'error');
     } finally {
       setUploadProgress(null);
+      if (fileInputRef.current) fileInputRef.current.value = '';
     }
   };
 
@@ -337,40 +361,51 @@ export const ChatPage: React.FC<ChatPageProps> = ({
               type: 'voice',
               content: 'Voice message',
               attachments: [
-                { fileId: f.id, name: f.originalName, mimeType: f.mimeType, size: f.size, category: 'audio', url: f.url },
+                {
+                  fileId: f.id,
+                  name: f.originalName,
+                  mimeType: f.mimeType,
+                  size: f.size,
+                  category: 'audio',
+                  url: f.url,
+                },
               ],
             });
           }
         } catch {
-          toast('Voice upload failed', undefined, 'error');
+          toast('Voice message failed', undefined, 'error');
         }
       };
       mr.start();
       mediaRecorderRef.current = mr;
       setRecording(true);
     } catch {
-      toast('Microphone blocked', 'Allow mic permission to send voice messages.', 'warning');
+      toast('Microphone blocked', 'Allow mic permission to send voice notes.', 'warning');
     }
   };
 
   const handleReact = async (msgId: string, emoji: string) => {
     if (!activeConv) return;
+    setMenuMsgId(null);
     await api.post(`/conversations/${activeConv.id}/messages/${msgId}/react`, { emoji });
   };
 
   const handlePin = async (msgId: string) => {
     if (!activeConv) return;
+    setMenuMsgId(null);
     await api.post(`/conversations/${activeConv.id}/messages/${msgId}/pin`);
     toast('Pin updated', undefined, 'success');
   };
 
   const handleDelete = async (msgId: string) => {
     if (!activeConv) return;
+    setMenuMsgId(null);
     await api.delete(`/conversations/${activeConv.id}/messages/${msgId}`);
   };
 
-  const handleShowSafetyNumber = async () => {
+  const handleShowSafety = async () => {
     if (!activeConv?.peer || !user) return;
+    setShowMoreMenu(false);
     const myKeys = await getOrCreateIdentityKeys(user.id);
     const num = await computeSafetyNumber(myKeys?.publicKeyJwk, activeConv.peer.publicKeyJwk);
     setSafetyModal(num);
@@ -379,19 +414,35 @@ export const ChatPage: React.FC<ChatPageProps> = ({
   const startCall = (mode: 'audio' | 'video') => {
     if (!activeConv) return;
     const targets = activeConv.members.map((m) => m.userId).filter((id) => id !== user?.id);
-    getSocket()?.emit(
+    if (targets.length === 0) {
+      toast('No one else in this chat', undefined, 'info');
+      return;
+    }
+    const socket = getSocket();
+    if (!socket || !socket.connected) {
+      toast('Reconnecting…', 'Please wait a moment and try calling again.', 'warning');
+      return;
+    }
+    socket.emit(
       'call:initiate',
       { targetUserIds: targets, mode, conversationId: activeConv.id, isGroup: activeConv.type !== 'dm' },
       (resp: any) => {
         if (resp?.ok) setActiveCall(resp.call);
+        else toast('Call failed', 'Could not start call.', 'error');
       }
     );
   };
 
-  const startDmFromList = async (peer: User) => {
-    const res = await api.post('/conversations/dm', { userId: peer.id });
-    await onRefreshConversations();
-    setActiveConversation(res.data.conversation.id);
+  const startDm = async (peer: User) => {
+    try {
+      const res = await api.post('/conversations/dm', { userId: peer.id });
+      await onRefreshConversations();
+      setActiveConversation(res.data.conversation.id);
+      setShowNewChat(false);
+      setNewChatQuery('');
+    } catch (err: any) {
+      toast('Cannot start chat', err?.response?.data?.error || 'Try again.', 'error');
+    }
   };
 
   const activeTypers = activeConv
@@ -400,240 +451,390 @@ export const ChatPage: React.FC<ChatPageProps> = ({
         .map(([, name]) => name)
     : [];
 
+  const peerStatus = activeConv?.peer
+    ? presenceMap[activeConv.peer.id] || activeConv.peer.status
+    : undefined;
+
+  const subtitle = activeTypers.length > 0
+    ? `${activeTypers.length === 1 ? 'typing…' : `${activeTypers.join(', ')} typing…`}`
+    : activeConv?.type === 'dm'
+      ? peerStatus === 'online'
+        ? 'online'
+        : activeConv.peer?.customStatus || `@${activeConv.peer?.username || 'user'}`
+      : activeConv
+        ? `${activeConv.members.length} members`
+        : '';
+
   const pinnedMessages = messages.filter((m) => m.pinned && !m.deletedAt);
   const sharedAttachments = messages.flatMap((m) => m.attachments || []);
   const findMemberName = (uid: string) =>
     activeConv?.memberUsers.find((m) => m.id === uid)?.displayName ||
     peers.find((p) => p.id === uid)?.displayName ||
-    (uid === user?.id ? user.displayName : 'Member');
+    (uid === user?.id ? 'You' : 'Member');
+
+  const filteredPeers = peers.filter(
+    (p) =>
+      p.id !== user?.id &&
+      (!newChatQuery ||
+        p.displayName.toLowerCase().includes(newChatQuery.toLowerCase()) ||
+        p.username.toLowerCase().includes(newChatQuery.toLowerCase()))
+  );
 
   return (
-    <div className="glass-card flex h-[calc(100vh-5.5rem)] min-h-[540px] overflow-hidden rounded-3xl">
-      {/* Left Conversation List */}
-      <div className="flex w-64 shrink-0 flex-col border-r border-vybe md:w-72">
-        <div className="border-b border-vybe p-3.5 space-y-2.5">
-          <div className="flex items-center justify-between">
-            <h2 className="text-sm font-bold">
-              {filterType === 'group' ? 'Groups & Hubs' : filterType === 'study' ? 'Study Channels' : 'Messages'}
-            </h2>
+    <div className="flex h-full w-full overflow-hidden">
+      {/* LEFT: Chat List (full width on mobile when no chat is open, fixed column on desktop) */}
+      <section
+        className={`${
+          activeConv ? 'hidden md:flex' : 'flex'
+        } h-full w-full shrink-0 flex-col border-r border-vybe bg-panel md:w-80 lg:w-96`}
+      >
+        {/* List Header */}
+        <header className="flex h-16 shrink-0 items-center justify-between bg-header px-4">
+          <h1 className="text-xl font-bold tracking-tight text-[var(--vybe-text)]">VYBE</h1>
+          <div className="flex items-center gap-1">
             <button
               onClick={onOpenCreateGroup}
-              className="rounded-lg bg-accent-soft p-1.5 text-accent transition hover:opacity-90"
-              title="Create group or join with code"
+              className="rounded-full p-2 text-muted transition hover:bg-[var(--vybe-hover)] hover:text-[var(--vybe-text)]"
+              title="New group"
             >
-              <Plus className="h-4 w-4" />
+              <Users className="h-5 w-5" />
+            </button>
+            <button
+              onClick={() => setShowNewChat(true)}
+              className="rounded-full p-2 text-muted transition hover:bg-[var(--vybe-hover)] hover:text-[var(--vybe-text)]"
+              title="New chat"
+            >
+              <MessageSquarePlus className="h-5 w-5" />
             </button>
           </div>
+        </header>
+
+        {/* Search & Filter */}
+        <div className="space-y-2 border-b border-vybe px-3 py-2.5">
           <div className="relative">
-            <Search className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-subtle" />
+            <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-subtle" />
             <input
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search chats…"
-              className="vybe-input w-full rounded-xl py-1.5 pl-8 pr-3 text-xs"
+              placeholder="Search chats"
+              className="vybe-input w-full rounded-lg py-2 pl-9 pr-3 text-sm"
             />
+          </div>
+          <div className="flex gap-1.5">
+            {([
+              { id: 'all', label: 'All' },
+              { id: 'unread', label: 'Unread' },
+              { id: 'groups', label: 'Groups' },
+            ] as const).map((f) => (
+              <button
+                key={f.id}
+                onClick={() => setChatFilter(f.id)}
+                className={`rounded-full px-3 py-1 text-xs font-medium transition ${
+                  chatFilter === f.id
+                    ? 'bg-accent-soft text-[var(--vybe-accent)]'
+                    : 'bg-[var(--vybe-input)] text-muted hover:text-[var(--vybe-text)]'
+                }`}
+              >
+                {f.label}
+              </button>
+            ))}
           </div>
         </div>
 
-        <div className="flex-1 space-y-1 overflow-y-auto p-2">
-          {visibleConvs.map((c) => {
-            const selected = activeConv?.id === c.id;
-            const peerStatus = c.peer ? presenceMap[c.peer.id] || c.peer.status : undefined;
-            return (
+        {/* Conversations */}
+        <div className="flex-1 overflow-y-auto">
+          {sortedConvs.length === 0 ? (
+            <div className="flex flex-col items-center justify-center px-6 py-16 text-center">
+              <p className="text-sm font-medium text-[var(--vybe-text)]">No chats yet</p>
+              <p className="mt-1 text-xs text-subtle">Tap below to start messaging a friend.</p>
               <button
-                key={c.id}
-                onClick={() => setActiveConversation(c.id)}
-                className={`flex w-full items-center gap-2.5 rounded-2xl p-2.5 text-left transition ${
-                  selected ? 'bg-accent-soft ring-1 ring-white/10' : 'hover:bg-white/5'
-                }`}
+                onClick={() => setShowNewChat(true)}
+                className="vybe-btn-primary mt-4 rounded-full px-5 py-2 text-sm"
               >
-                <AvatarBadge
-                  user={c.peer}
-                  name={c.displayName}
-                  color={c.color}
-                  size="sm"
-                  showStatus={c.type === 'dm'}
-                  statusOverride={peerStatus}
-                />
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-1.5">
-                    <p className="truncate text-xs font-semibold">{c.displayName}</p>
-                    {c.e2eeEnabled && <Lock className="h-3 w-3 shrink-0 text-emerald-400" />}
-                  </div>
-                  <p className="truncate text-[11px] text-subtle">
-                    {c.lastMessage?.content || c.description || 'No messages yet'}
-                  </p>
-                </div>
-                {c.unreadCount > 0 && (
-                  <span className="rounded-full bg-violet-500 px-1.5 py-0.5 text-[10px] font-bold text-white">
-                    {c.unreadCount}
-                  </span>
-                )}
+                Start a Chat
               </button>
-            );
-          })}
-
-          {filterType === 'all' && peers.length > 0 && (
-            <div className="pt-3">
-              <p className="px-2 pb-1 text-[10px] font-semibold uppercase tracking-widest text-subtle">
-                Start Encrypted DM
-              </p>
-              {peers.slice(0, 5).map((p) => (
-                <button
-                  key={p.id}
-                  onClick={() => void startDmFromList(p)}
-                  className="flex w-full items-center gap-2 rounded-xl px-2 py-1.5 text-left text-xs text-muted transition hover:bg-white/5 hover:text-white"
-                >
-                  <AvatarBadge user={p} size="xs" showStatus />
-                  <span className="truncate">{p.displayName}</span>
-                </button>
-              ))}
             </div>
+          ) : (
+            sortedConvs.map((c) => {
+              const selected = activeConv?.id === c.id;
+              const status = c.peer ? presenceMap[c.peer.id] || c.peer.status : undefined;
+              const preview = c.lastMessage
+                ? c.lastMessage.type === 'e2ee'
+                  ? 'Encrypted message'
+                  : c.lastMessage.content || 'Attachment'
+                : c.description || 'Tap to chat';
+
+              return (
+                <button
+                  key={c.id}
+                  onClick={() => setActiveConversation(c.id)}
+                  className={`flex w-full items-center gap-3 border-b border-vybe/60 px-3.5 py-3 text-left transition ${
+                    selected ? 'bg-active-row' : 'vybe-row-hover'
+                  }`}
+                >
+                  <AvatarBadge
+                    user={c.peer}
+                    name={c.displayName}
+                    color={c.color}
+                    size="md"
+                    showStatus={c.type === 'dm'}
+                    statusOverride={status}
+                  />
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-baseline justify-between gap-2">
+                      <p className="truncate text-[15px] font-medium text-[var(--vybe-text)]">
+                        {c.displayName}
+                      </p>
+                      <span
+                        className={`shrink-0 text-[11px] ${
+                          c.unreadCount > 0 ? 'font-semibold text-[var(--vybe-accent)]' : 'text-subtle'
+                        }`}
+                      >
+                        {formatChatTime(c.lastMessageAt)}
+                      </span>
+                    </div>
+                    <div className="mt-0.5 flex items-center justify-between gap-2">
+                      <p className="flex min-w-0 items-center gap-1 truncate text-[13px] text-subtle">
+                        {c.e2eeEnabled && <Lock className="h-3 w-3 shrink-0" />}
+                        <span className="truncate">{preview}</span>
+                      </p>
+                      {c.unreadCount > 0 && (
+                        <span className="flex h-5 min-w-[20px] shrink-0 items-center justify-center rounded-full bg-[var(--vybe-accent)] px-1.5 text-[11px] font-semibold text-white">
+                          {c.unreadCount}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                </button>
+              );
+            })
           )}
         </div>
-      </div>
+      </section>
 
-      {/* Main Chat Pane */}
-      <div
-        className={`relative flex min-w-0 flex-1 flex-col ${dragActive ? 'ring-2 ring-inset ring-cyan-400' : ''}`}
-        onDragOver={(e) => { e.preventDefault(); setDragActive(true); }}
-        onDragLeave={() => setDragActive(false)}
-        onDrop={(e) => {
-          e.preventDefault();
-          setDragActive(false);
-          if (e.dataTransfer.files?.length) void uploadFiles(e.dataTransfer.files);
-        }}
+      {/* RIGHT: Active Chat Window */}
+      <section
+        className={`${
+          activeConv ? 'flex' : 'hidden md:flex'
+        } vybe-chat-wallpaper relative h-full min-w-0 flex-1 flex-col`}
       >
         {!activeConv ? (
-          <div className="flex flex-1 items-center justify-center p-8 text-center text-muted">
-            Select a conversation or start an encrypted direct message.
+          <div className="flex h-full flex-col items-center justify-center px-6 text-center">
+            <div className="mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-header text-[var(--vybe-accent)]">
+              <MessageSquarePlus className="h-8 w-8" />
+            </div>
+            <h2 className="text-xl font-semibold text-[var(--vybe-text)]">VYBE Web</h2>
+            <p className="mt-2 max-w-sm text-sm text-subtle">
+              Pick a chat on the left or start a new conversation to message, share photos, or make voice and video calls.
+            </p>
+            <button
+              onClick={() => setShowNewChat(true)}
+              className="vybe-btn-primary mt-5 rounded-full px-5 py-2 text-sm"
+            >
+              New Chat
+            </button>
           </div>
         ) : (
           <>
-            {/* Header */}
-            <header className="flex flex-wrap items-center justify-between gap-2 border-b border-vybe px-4 py-3">
-              <div className="flex min-w-0 items-center gap-3">
+            {/* Chat Header */}
+            <header className="relative z-20 flex h-16 shrink-0 items-center justify-between gap-2 bg-header px-2.5 sm:px-4">
+              <div className="flex min-w-0 items-center gap-2">
+                <button
+                  onClick={() => setActiveConversation(null)}
+                  className="rounded-full p-2 text-muted hover:bg-[var(--vybe-hover)] md:hidden"
+                  aria-label="Back to chats"
+                >
+                  <ArrowLeft className="h-5 w-5" />
+                </button>
                 <AvatarBadge
                   user={activeConv.peer}
                   name={activeConv.displayName}
                   color={activeConv.color}
-                  size="md"
+                  size="sm"
                   showStatus={activeConv.type === 'dm'}
-                  statusOverride={activeConv.peer ? presenceMap[activeConv.peer.id] || activeConv.peer.status : undefined}
+                  statusOverride={peerStatus}
                 />
                 <div className="min-w-0">
-                  <div className="flex items-center gap-2">
-                    <h3 className="truncate text-sm font-bold">{activeConv.displayName}</h3>
-                    {activeConv.e2eeEnabled ? (
-                      <button
-                        onClick={() => void handleShowSafetyNumber()}
-                        className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-semibold text-emerald-300 transition hover:bg-emerald-500/25"
-                        title="Verify E2EE safety number"
-                      >
-                        <ShieldCheck className="h-3 w-3" />
-                        {activeConv.peer?.publicKeyJwk ? 'E2EE Verified' : 'E2EE Ready'}
-                      </button>
-                    ) : (
-                      <span className="rounded-full border border-vybe bg-white/5 px-2 py-0.5 text-[10px] text-subtle">
-                        {activeConv.type === 'study' ? 'Study Channel' : 'Group Chat'}
-                      </span>
-                    )}
-                  </div>
-                  <p className="truncate text-[11px] text-subtle">
-                    {activeConv.type === 'dm'
-                      ? activeConv.peer?.customStatus || `@${activeConv.peer?.username || 'peer'}`
-                      : `${activeConv.members.length} members${activeConv.inviteCode ? ` · Code: ${activeConv.inviteCode}` : ''}`}
+                  <h2 className="truncate text-[15px] font-semibold leading-tight text-[var(--vybe-text)]">
+                    {activeConv.displayName}
+                  </h2>
+                  <p
+                    className={`truncate text-xs ${
+                      activeTypers.length > 0 || peerStatus === 'online'
+                        ? 'text-[var(--vybe-accent)]'
+                        : 'text-subtle'
+                    }`}
+                  >
+                    {subtitle}
                   </p>
                 </div>
               </div>
 
-              <div className="flex items-center gap-1.5">
-                <div className="relative hidden sm:block">
-                  <Search className="pointer-events-none absolute left-2 top-2 h-3.5 w-3.5 text-subtle" />
-                  <input
-                    value={msgSearch}
-                    onChange={(e) => setMsgSearch(e.target.value)}
-                    placeholder="Search msgs…"
-                    className="vybe-input w-36 rounded-xl py-1 pl-7 pr-2 text-xs"
-                  />
-                </div>
+              <div className="flex shrink-0 items-center gap-0.5 sm:gap-1">
                 <button
-                  onClick={() => { setShowPinnedDrawer(!showPinnedDrawer); setShowMediaDrawer(false); }}
-                  className={`rounded-xl border border-vybe p-2 text-muted transition hover:text-white ${showPinnedDrawer ? 'bg-accent-soft text-white' : ''}`}
-                  title="Pinned messages"
+                  onClick={() => startCall('video')}
+                  className="rounded-full p-2 text-muted transition hover:bg-[var(--vybe-hover)] hover:text-[var(--vybe-text)]"
+                  title="Video call"
                 >
-                  <Pin className="h-4 w-4" />
-                </button>
-                <button
-                  onClick={() => { setShowMediaDrawer(!showMediaDrawer); setShowPinnedDrawer(false); }}
-                  className={`rounded-xl border border-vybe p-2 text-muted transition hover:text-white ${showMediaDrawer ? 'bg-accent-soft text-white' : ''}`}
-                  title="Shared media & files"
-                >
-                  <ImageIcon className="h-4 w-4" />
+                  <Video className="h-5 w-5" />
                 </button>
                 <button
                   onClick={() => startCall('audio')}
-                  className="rounded-xl border border-vybe p-2 text-muted transition hover:bg-emerald-500/15 hover:text-emerald-300"
+                  className="rounded-full p-2 text-muted transition hover:bg-[var(--vybe-hover)] hover:text-[var(--vybe-text)]"
                   title="Voice call"
                 >
-                  <Phone className="h-4 w-4" />
+                  <Phone className="h-5 w-5" />
                 </button>
-                <button
-                  onClick={() => startCall('video')}
-                  className="rounded-xl border border-vybe p-2 text-muted transition hover:bg-violet-500/15 hover:text-violet-300"
-                  title="Video call"
-                >
-                  <Video className="h-4 w-4" />
-                </button>
+                <div className="relative">
+                  <button
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setShowMoreMenu((v) => !v);
+                    }}
+                    className="rounded-full p-2 text-muted transition hover:bg-[var(--vybe-hover)] hover:text-[var(--vybe-text)]"
+                    title="More options"
+                  >
+                    <MoreVertical className="h-5 w-5" />
+                  </button>
+                  {showMoreMenu && (
+                    <div
+                      onClick={(e) => e.stopPropagation()}
+                      className="absolute right-0 top-11 z-40 w-48 overflow-hidden rounded-xl border border-vybe bg-[var(--vybe-surface-elevated)] py-1.5 shadow-xl"
+                    >
+                      <button
+                        onClick={() => {
+                          setShowMsgSearch((v) => !v);
+                          setShowMoreMenu(false);
+                        }}
+                        className="flex w-full items-center gap-2.5 px-4 py-2 text-left text-sm text-[var(--vybe-text)] hover:bg-[var(--vybe-hover)]"
+                      >
+                        <Search className="h-4 w-4 text-subtle" /> Search messages
+                      </button>
+                      <button
+                        onClick={() => {
+                          setShowPinned((v) => !v);
+                          setShowMedia(false);
+                          setShowMoreMenu(false);
+                        }}
+                        className="flex w-full items-center gap-2.5 px-4 py-2 text-left text-sm text-[var(--vybe-text)] hover:bg-[var(--vybe-hover)]"
+                      >
+                        <Pin className="h-4 w-4 text-subtle" /> Pinned ({pinnedMessages.length})
+                      </button>
+                      <button
+                        onClick={() => {
+                          setShowMedia((v) => !v);
+                          setShowPinned(false);
+                          setShowMoreMenu(false);
+                        }}
+                        className="flex w-full items-center gap-2.5 px-4 py-2 text-left text-sm text-[var(--vybe-text)] hover:bg-[var(--vybe-hover)]"
+                      >
+                        <FileText className="h-4 w-4 text-subtle" /> Media &amp; docs ({sharedAttachments.length})
+                      </button>
+                      {activeConv.e2eeEnabled && activeConv.peer && (
+                        <button
+                          onClick={() => void handleShowSafety()}
+                          className="flex w-full items-center gap-2.5 px-4 py-2 text-left text-sm text-[var(--vybe-text)] hover:bg-[var(--vybe-hover)]"
+                        >
+                          <ShieldCheck className="h-4 w-4 text-[var(--vybe-accent)]" /> Encryption info
+                        </button>
+                      )}
+                      {activeConv.inviteCode && (
+                        <div className="border-t border-vybe px-4 py-2 text-xs text-subtle">
+                          Group code: <strong className="font-mono text-[var(--vybe-text)]">{activeConv.inviteCode}</strong>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
               </div>
             </header>
 
-            {/* Upload progress */}
+            {/* Optional Search Bar */}
+            {showMsgSearch && (
+              <div className="flex items-center gap-2 border-b border-vybe bg-panel px-3 py-2">
+                <Search className="h-4 w-4 text-subtle" />
+                <input
+                  autoFocus
+                  value={msgSearch}
+                  onChange={(e) => setMsgSearch(e.target.value)}
+                  placeholder="Search inside this chat…"
+                  className="min-w-0 flex-1 bg-transparent text-sm text-[var(--vybe-text)] outline-none placeholder:text-subtle"
+                />
+                <button
+                  onClick={() => {
+                    setMsgSearch('');
+                    setShowMsgSearch(false);
+                  }}
+                  className="p-1 text-subtle hover:text-[var(--vybe-text)]"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            )}
+
+            {/* Upload Progress */}
             {uploadProgress !== null && (
-              <div className="border-b border-vybe bg-cyan-500/10 px-4 py-2 text-xs text-cyan-300">
+              <div className="border-b border-vybe bg-panel px-4 py-2 text-xs text-muted">
                 <div className="mb-1 flex justify-between">
-                  <span>Uploading attachment…</span>
+                  <span>Sending file…</span>
                   <span>{uploadProgress}%</span>
                 </div>
-                <div className="h-1.5 overflow-hidden rounded-full bg-white/10">
-                  <div className="h-full bg-cyan-400 transition-all" style={{ width: `${uploadProgress}%` }} />
+                <div className="h-1 overflow-hidden rounded-full bg-[var(--vybe-input)]">
+                  <div
+                    className="h-full bg-[var(--vybe-accent)] transition-all"
+                    style={{ width: `${uploadProgress}%` }}
+                  />
                 </div>
               </div>
             )}
 
-            {/* Pinned / Media drawers */}
-            {showPinnedDrawer && (
-              <div className="border-b border-vybe bg-white/[0.03] px-4 py-3">
-                <p className="mb-2 text-xs font-semibold text-accent">Pinned Messages ({pinnedMessages.length})</p>
+            {/* Pinned Drawer */}
+            {showPinned && (
+              <div className="border-b border-vybe bg-panel px-4 py-2.5">
+                <div className="mb-1.5 flex items-center justify-between">
+                  <span className="text-xs font-semibold text-[var(--vybe-accent)]">
+                    Pinned Messages ({pinnedMessages.length})
+                  </span>
+                  <button onClick={() => setShowPinned(false)} className="text-subtle">
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
                 {pinnedMessages.length === 0 ? (
                   <p className="text-xs text-subtle">No pinned messages yet.</p>
                 ) : (
-                  <div className="max-h-32 space-y-1.5 overflow-y-auto">
+                  <div className="max-h-28 space-y-1 overflow-y-auto">
                     {pinnedMessages.map((pm) => (
-                      <div key={pm.id} className="rounded-xl border border-vybe bg-black/20 p-2 text-xs">
-                        <span className="font-semibold">{findMemberName(pm.senderId)}: </span>
-                        <span className="text-muted">{pm.decryptedText || pm.content}</span>
-                      </div>
+                      <p key={pm.id} className="truncate rounded-lg bg-[var(--vybe-input)] px-2.5 py-1.5 text-xs">
+                        <strong>{findMemberName(pm.senderId)}:</strong> {pm.decryptedText || pm.content}
+                      </p>
                     ))}
                   </div>
                 )}
               </div>
             )}
 
-            {showMediaDrawer && (
-              <div className="border-b border-vybe bg-white/[0.03] px-4 py-3">
-                <p className="mb-2 text-xs font-semibold text-cyan-400">Shared Media &amp; Docs ({sharedAttachments.length})</p>
+            {/* Shared Media Drawer */}
+            {showMedia && (
+              <div className="border-b border-vybe bg-panel px-4 py-2.5">
+                <div className="mb-1.5 flex items-center justify-between">
+                  <span className="text-xs font-semibold text-[var(--vybe-accent)]">
+                    Shared Files ({sharedAttachments.length})
+                  </span>
+                  <button onClick={() => setShowMedia(false)} className="text-subtle">
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
                 {sharedAttachments.length === 0 ? (
-                  <p className="text-xs text-subtle">Drag &amp; drop any file to share here.</p>
+                  <p className="text-xs text-subtle">No files shared yet.</p>
                 ) : (
-                  <div className="flex max-h-28 flex-wrap gap-2 overflow-y-auto">
+                  <div className="flex max-h-24 flex-wrap gap-2 overflow-y-auto">
                     {sharedAttachments.map((att) => (
                       <button
                         key={att.fileId}
                         onClick={() => setPreviewFile(att)}
-                        className="flex items-center gap-1.5 rounded-xl border border-vybe bg-black/25 px-2.5 py-1.5 text-xs hover:border-cyan-400/50"
+                        className="flex items-center gap-1.5 rounded-lg bg-[var(--vybe-input)] px-2.5 py-1.5 text-xs"
                       >
-                        <FileText className="h-3.5 w-3.5 text-cyan-400" />
+                        <FileText className="h-3.5 w-3.5 text-[var(--vybe-accent)]" />
                         <span className="max-w-[140px] truncate">{att.name}</span>
                       </button>
                     ))}
@@ -642,193 +843,269 @@ export const ChatPage: React.FC<ChatPageProps> = ({
               </div>
             )}
 
-            {/* Message Feed */}
-            <div className="flex-1 space-y-3 overflow-y-auto px-4 py-4">
+            {/* Messages */}
+            <div className="flex-1 space-y-1.5 overflow-y-auto px-3 py-3 sm:px-6 lg:px-12">
+              {activeConv.e2eeEnabled && messages.length > 0 && (
+                <div className="mx-auto mb-3 flex w-fit max-w-sm items-center gap-1.5 rounded-lg bg-header/90 px-3 py-1.5 text-center text-[11px] text-subtle shadow-sm">
+                  <Lock className="h-3 w-3 shrink-0" />
+                  1-to-1 messages support end-to-end encryption.
+                </div>
+              )}
+
               {loadingMsgs ? (
-                <div className="flex h-full items-center justify-center text-xs text-muted">Loading conversation…</div>
+                <div className="flex h-full items-center justify-center text-sm text-subtle">
+                  Loading messages…
+                </div>
               ) : messages.length === 0 ? (
                 <div className="flex h-full flex-col items-center justify-center text-center">
-                  <div className="mb-3 rounded-2xl border border-vybe bg-accent-soft p-4 text-accent">
-                    {activeConv.e2eeEnabled ? <Lock className="h-7 w-7" /> : <Smile className="h-7 w-7" />}
+                  <div className="rounded-xl bg-header/90 px-4 py-3 text-sm text-subtle shadow-sm">
+                    No messages here yet. Say hi!
                   </div>
-                  <p className="text-sm font-semibold">No messages yet</p>
-                  <p className="mt-1 max-w-xs text-xs text-muted">
-                    {activeConv.e2eeEnabled
-                      ? 'Messages here use ECDH P-256 + AES-256-GCM end-to-end encryption once both peers have keys.'
-                      : 'Say hello, drop lecture PDFs, or paste code snippets.'}
-                  </p>
                 </div>
               ) : (
                 messages.map((m) => {
                   const mine = m.senderId === user?.id;
                   const replyTarget = m.replyToId ? messages.find((x) => x.id === m.replyToId) : null;
-                  const displayText = m.type === 'e2ee' ? m.decryptedText || '🔒 Decrypting…' : m.content;
+                  const displayText =
+                    m.type === 'e2ee' ? m.decryptedText || 'Encrypted message' : m.content;
+                  const isMenuOpen = menuMsgId === m.id;
 
                   return (
-                    <div key={m.id} className={`group flex items-end gap-2.5 ${mine ? 'flex-row-reverse' : ''}`}>
-                      {!mine && <AvatarBadge name={findMemberName(m.senderId)} size="xs" />}
-                      <div className={`max-w-[78%] space-y-1 ${mine ? 'items-end flex flex-col' : ''}`}>
-                        {!mine && (
-                          <span className="px-1 text-[10px] font-medium text-subtle">{findMemberName(m.senderId)}</span>
+                    <div
+                      key={m.id}
+                      className={`flex flex-col ${mine ? 'items-end' : 'items-start'}`}
+                    >
+                      <div
+                        className={`relative max-w-[85%] rounded-lg px-3 py-1.5 text-[14.5px] leading-snug shadow-sm sm:max-w-[70%] ${
+                          m.deletedAt
+                            ? 'bg-header/70 italic text-subtle'
+                            : mine
+                              ? 'rounded-tr-none bg-[var(--vybe-bubble-out)] text-[var(--vybe-bubble-out-text)]'
+                              : 'rounded-tl-none bg-[var(--vybe-bubble-in)] text-[var(--vybe-text)]'
+                        }`}
+                      >
+                        {/* Sender name for group chats */}
+                        {!mine && activeConv.type !== 'dm' && !m.deletedAt && (
+                          <p className="mb-0.5 text-xs font-semibold text-[var(--vybe-accent)]">
+                            {findMemberName(m.senderId)}
+                          </p>
                         )}
-                        <div
-                          className={`relative rounded-2xl px-3.5 py-2.5 text-sm shadow-sm ${
-                            m.deletedAt
-                              ? 'border border-dashed border-vybe bg-transparent italic text-subtle'
-                              : mine
-                                ? 'rounded-br-md bg-gradient-to-br from-violet-600 to-indigo-600 text-white'
-                                : 'glass-card rounded-bl-md'
-                          }`}
-                        >
-                          {m.forwardedFrom && (
-                            <p className="mb-1 flex items-center gap-1 text-[10px] opacity-75">
-                              <Forward className="h-3 w-3" /> Forwarded from {m.forwardedFrom.senderName}
+
+                        {/* Tap/click action menu chevron */}
+                        {!m.deletedAt && (
+                          <button
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setMenuMsgId(isMenuOpen ? null : m.id);
+                            }}
+                            className="float-right -mr-1.5 ml-2 mt-0.5 rounded-full p-0.5 opacity-60 transition hover:bg-black/15 hover:opacity-100"
+                            aria-label="Message options"
+                          >
+                            <ChevronDown className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+
+                        {m.forwardedFrom && !m.deletedAt && (
+                          <p className="mb-0.5 flex items-center gap-1 text-[11px] italic opacity-70">
+                            <Forward className="h-3 w-3" /> Forwarded
+                          </p>
+                        )}
+
+                        {replyTarget && !m.deletedAt && (
+                          <div className="mb-1.5 rounded-md border-l-[3px] border-[var(--vybe-accent)] bg-black/15 px-2 py-1 text-xs">
+                            <p className="font-semibold text-[var(--vybe-accent)]">
+                              {findMemberName(replyTarget.senderId)}
                             </p>
-                          )}
-                          {replyTarget && !m.deletedAt && (
-                            <div className="mb-1.5 rounded-lg border-l-2 border-cyan-400 bg-black/20 px-2 py-1 text-[11px] opacity-85">
-                              <span className="font-semibold">{findMemberName(replyTarget.senderId)}: </span>
-                              {(replyTarget.decryptedText || replyTarget.content).slice(0, 60)}
-                            </div>
-                          )}
-
-                          {m.deletedAt ? (
-                            'This message was deleted.'
-                          ) : m.type === 'sticker' && m.stickerMeta ? (
-                            <div
-                              className={`flex flex-col items-center rounded-xl bg-gradient-to-br ${m.stickerMeta.gradient} px-5 py-3 text-white`}
-                            >
-                              <span className="text-4xl">{m.stickerMeta.emoji}</span>
-                              <span className="mt-1 text-xs font-bold">{m.stickerMeta.label}</span>
-                            </div>
-                          ) : m.type === 'gif' && m.gifUrl ? (
-                            <img src={m.gifUrl} alt="GIF" className="max-h-52 rounded-xl object-cover" />
-                          ) : m.type === 'code' ? (
-                            <div className="min-w-[240px] space-y-1.5">
-                              <div className="flex items-center justify-between text-[10px] uppercase tracking-wider opacity-75">
-                                <span>{m.codeMeta?.title || 'Code Snippet'}</span>
-                                <span>{m.codeMeta?.language || 'code'}</span>
-                              </div>
-                              <pre className="overflow-x-auto rounded-xl bg-black/45 p-3 font-mono text-xs leading-relaxed text-cyan-200">
-                                <code>{m.content}</code>
-                              </pre>
-                            </div>
-                          ) : (
-                            <p className="whitespace-pre-wrap break-words leading-relaxed">{displayText}</p>
-                          )}
-
-                          {/* Attachments */}
-                          {!m.deletedAt && m.attachments?.length > 0 && (
-                            <div className="mt-2 space-y-2">
-                              {m.attachments.map((att) => {
-                                const inlineUrl = authenticatedFileUrl(att.url, true);
-                                const dlUrl = authenticatedFileUrl(att.url, false);
-                                if (att.category === 'image') {
-                                  return (
-                                    <button key={att.fileId} onClick={() => setPreviewFile(att)} className="block overflow-hidden rounded-xl">
-                                      <img src={inlineUrl} alt={att.name} className="max-h-56 rounded-xl object-cover" />
-                                    </button>
-                                  );
-                                }
-                                if (att.category === 'audio' || m.type === 'voice') {
-                                  return (
-                                    <div key={att.fileId} className="flex items-center gap-2 rounded-xl bg-black/25 p-2">
-                                      <audio controls src={inlineUrl} className="h-8 max-w-[220px]" />
-                                    </div>
-                                  );
-                                }
-                                if (att.category === 'video') {
-                                  return (
-                                    <video key={att.fileId} controls src={inlineUrl} className="max-h-56 rounded-xl" />
-                                  );
-                                }
-                                return (
-                                  <div
-                                    key={att.fileId}
-                                    className="flex items-center justify-between gap-3 rounded-xl bg-black/25 px-3 py-2 text-xs"
-                                  >
-                                    <button onClick={() => setPreviewFile(att)} className="flex min-w-0 items-center gap-2 text-left">
-                                      <FileText className="h-4 w-4 shrink-0 text-cyan-300" />
-                                      <div className="min-w-0">
-                                        <p className="truncate font-semibold">{att.name}</p>
-                                        <p className="text-[10px] opacity-75">{formatBytes(att.size)}</p>
-                                      </div>
-                                    </button>
-                                    <a href={dlUrl} download={att.name} className="rounded-lg bg-white/10 p-1.5 hover:bg-white/20">
-                                      <Download className="h-3.5 w-3.5" />
-                                    </a>
-                                  </div>
-                                );
-                              })}
-                            </div>
-                          )}
-
-                          {/* Footer meta */}
-                          <div className="mt-1 flex items-center justify-end gap-1.5 text-[10px] opacity-70">
-                            {m.type === 'e2ee' && <Lock className="h-2.5 w-2.5 text-emerald-300" />}
-                            {m.pinned && <Pin className="h-2.5 w-2.5 text-amber-300" />}
-                            {m.editedAt && <span>edited</span>}
-                            <span>{format(new Date(m.createdAt), 'HH:mm')}</span>
-                            {mine && (m.readBy.length > 1 ? <CheckCheck className="h-3 w-3 text-cyan-300" /> : <Check className="h-3 w-3" />)}
+                            <p className="truncate opacity-80">
+                              {(replyTarget.decryptedText || replyTarget.content || '').slice(0, 80)}
+                            </p>
                           </div>
-                        </div>
+                        )}
 
-                        {/* Reactions */}
-                        {m.reactions?.length > 0 && (
-                          <div className="flex flex-wrap gap-1 px-1">
-                            {m.reactions.map((r) => {
-                              const reacted = r.userIds.includes(user?.id || '');
+                        {m.deletedAt ? (
+                          <span className="text-[13px]">This message was deleted</span>
+                        ) : m.type === 'sticker' && m.stickerMeta ? (
+                          <div className="flex flex-col items-center px-3 py-2">
+                            <span className="text-4xl">{m.stickerMeta.emoji}</span>
+                            <span className="mt-1 text-xs font-medium opacity-80">{m.stickerMeta.label}</span>
+                          </div>
+                        ) : m.type === 'gif' && m.gifUrl ? (
+                          <img src={m.gifUrl} alt="GIF" className="max-h-52 rounded-md object-cover" />
+                        ) : m.type === 'code' ? (
+                          <pre className="my-1 overflow-x-auto rounded-md bg-black/35 p-2.5 font-mono text-xs text-emerald-200">
+                            <code>{m.content}</code>
+                          </pre>
+                        ) : (
+                          <span className="whitespace-pre-wrap break-words">{displayText}</span>
+                        )}
+
+                        {/* Attachments */}
+                        {!m.deletedAt && m.attachments?.length > 0 && (
+                          <div className="mt-1.5 space-y-1.5">
+                            {m.attachments.map((att) => {
+                              const inlineUrl = authenticatedFileUrl(att.url, true);
+                              const dlUrl = authenticatedFileUrl(att.url, false);
+                              if (att.category === 'image') {
+                                return (
+                                  <button
+                                    key={att.fileId}
+                                    onClick={() => setPreviewFile(att)}
+                                    className="block overflow-hidden rounded-md"
+                                  >
+                                    <img
+                                      src={inlineUrl}
+                                      alt={att.name}
+                                      className="max-h-60 rounded-md object-cover"
+                                    />
+                                  </button>
+                                );
+                              }
+                              if (att.category === 'audio' || m.type === 'voice') {
+                                return (
+                                  <audio
+                                    key={att.fileId}
+                                    controls
+                                    src={inlineUrl}
+                                    className="h-9 w-[230px] max-w-full"
+                                  />
+                                );
+                              }
+                              if (att.category === 'video') {
+                                return (
+                                  <video
+                                    key={att.fileId}
+                                    controls
+                                    src={inlineUrl}
+                                    className="max-h-60 rounded-md"
+                                  />
+                                );
+                              }
                               return (
-                                <button
-                                  key={r.emoji}
-                                  onClick={() => void handleReact(m.id, r.emoji)}
-                                  className={`rounded-full border px-2 py-0.5 text-[11px] transition ${
-                                    reacted ? 'border-violet-400 bg-violet-500/20' : 'border-vybe bg-white/5 hover:bg-white/10'
-                                  }`}
+                                <div
+                                  key={att.fileId}
+                                  className="flex items-center justify-between gap-2.5 rounded-md bg-black/15 px-2.5 py-2 text-xs"
                                 >
-                                  {r.emoji} {r.userIds.length}
-                                </button>
+                                  <button
+                                    onClick={() => setPreviewFile(att)}
+                                    className="flex min-w-0 items-center gap-2 text-left"
+                                  >
+                                    <FileText className="h-4 w-4 shrink-0 text-[var(--vybe-accent)]" />
+                                    <div className="min-w-0">
+                                      <p className="truncate font-medium">{att.name}</p>
+                                      <p className="text-[10px] opacity-70">{formatBytes(att.size)}</p>
+                                    </div>
+                                  </button>
+                                  <a
+                                    href={dlUrl}
+                                    download={att.name}
+                                    className="rounded-full p-1.5 hover:bg-black/15"
+                                    aria-label="Download"
+                                  >
+                                    <Download className="h-3.5 w-3.5" />
+                                  </a>
+                                </div>
                               );
                             })}
                           </div>
                         )}
+
+                        {/* Timestamp + read ticks */}
+                        <span
+                          className="ml-2 mt-1 inline-flex float-right items-center gap-1 text-[10.5px] leading-none"
+                          style={{ color: mine ? 'var(--vybe-bubble-out-meta)' : 'var(--vybe-text-subtle)' }}
+                        >
+                          {m.pinned && <Pin className="h-2.5 w-2.5" />}
+                          {m.editedAt && <span>edited</span>}
+                          <span>{format(new Date(m.createdAt), 'HH:mm')}</span>
+                          {mine &&
+                            (m.readBy.length > 1 ? (
+                              <CheckCheck className="h-3.5 w-3.5 text-[var(--vybe-check-read)]" />
+                            ) : (
+                              <Check className="h-3.5 w-3.5" />
+                            ))}
+                        </span>
+
+                        {/* Action popover */}
+                        {isMenuOpen && (
+                          <div
+                            onClick={(e) => e.stopPropagation()}
+                            className={`absolute top-7 z-30 w-44 overflow-hidden rounded-xl border border-vybe bg-[var(--vybe-surface-elevated)] shadow-xl ${
+                              mine ? 'right-0' : 'left-0'
+                            }`}
+                          >
+                            <div className="flex justify-around border-b border-vybe px-1.5 py-1.5">
+                              {REACTIONS.map((em) => (
+                                <button
+                                  key={em}
+                                  onClick={() => void handleReact(m.id, em)}
+                                  className="rounded-full p-1 text-sm hover:bg-[var(--vybe-hover)]"
+                                >
+                                  {em}
+                                </button>
+                              ))}
+                            </div>
+                            <button
+                              onClick={() => {
+                                setReplyTo(m);
+                                setMenuMsgId(null);
+                                inputRef.current?.focus();
+                              }}
+                              className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-xs text-[var(--vybe-text)] hover:bg-[var(--vybe-hover)]"
+                            >
+                              <Reply className="h-3.5 w-3.5 text-subtle" /> Reply
+                            </button>
+                            <button
+                              onClick={() => {
+                                setForwardMsg(m);
+                                setMenuMsgId(null);
+                              }}
+                              className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-xs text-[var(--vybe-text)] hover:bg-[var(--vybe-hover)]"
+                            >
+                              <Forward className="h-3.5 w-3.5 text-subtle" /> Forward
+                            </button>
+                            <button
+                              onClick={() => void handlePin(m.id)}
+                              className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-xs text-[var(--vybe-text)] hover:bg-[var(--vybe-hover)]"
+                            >
+                              <Pin className="h-3.5 w-3.5 text-subtle" /> {m.pinned ? 'Unpin' : 'Pin'}
+                            </button>
+                            {mine && m.type === 'text' && (
+                              <button
+                                onClick={() => {
+                                  setEditingMsg(m);
+                                  setText(m.content);
+                                  setMenuMsgId(null);
+                                  inputRef.current?.focus();
+                                }}
+                                className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-xs text-[var(--vybe-text)] hover:bg-[var(--vybe-hover)]"
+                              >
+                                <Edit3 className="h-3.5 w-3.5 text-subtle" /> Edit
+                              </button>
+                            )}
+                            {mine && (
+                              <button
+                                onClick={() => void handleDelete(m.id)}
+                                className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-xs text-[#f15c6d] hover:bg-[var(--vybe-hover)]"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" /> Delete
+                              </button>
+                            )}
+                          </div>
+                        )}
                       </div>
 
-                      {/* Quick hover actions */}
-                      {!m.deletedAt && (
-                        <div className="flex items-center gap-0.5 rounded-xl border border-vybe bg-slate-950/90 p-1 opacity-0 transition group-hover:opacity-100">
-                          {['👍', '🔥', '❤️'].map((e) => (
+                      {/* Reactions */}
+                      {m.reactions?.length > 0 && (
+                        <div className="mt-0.5 flex flex-wrap gap-1 px-1">
+                          {m.reactions.map((r) => (
                             <button
-                              key={e}
-                              onClick={() => void handleReact(m.id, e)}
-                              className="rounded-lg px-1 py-0.5 text-xs hover:bg-white/10"
+                              key={r.emoji}
+                              onClick={() => void handleReact(m.id, r.emoji)}
+                              className="rounded-full border border-vybe bg-header px-1.5 py-0.5 text-[11px] shadow-sm"
                             >
-                              {e}
+                              {r.emoji} {r.userIds.length}
                             </button>
                           ))}
-                          <button onClick={() => setReplyTo(m)} className="rounded-lg p-1 text-muted hover:text-white" title="Reply">
-                            <Reply className="h-3 w-3" />
-                          </button>
-                          <button onClick={() => void handlePin(m.id)} className="rounded-lg p-1 text-muted hover:text-amber-300" title="Pin">
-                            <Pin className="h-3 w-3" />
-                          </button>
-                          <button onClick={() => setForwardMsg(m)} className="rounded-lg p-1 text-muted hover:text-cyan-300" title="Forward">
-                            <Forward className="h-3 w-3" />
-                          </button>
-                          {mine && m.type === 'text' && (
-                            <button
-                              onClick={() => { setEditingMsg(m); setText(m.content); }}
-                              className="rounded-lg p-1 text-muted hover:text-white"
-                              title="Edit"
-                            >
-                              <Edit3 className="h-3 w-3" />
-                            </button>
-                          )}
-                          {mine && (
-                            <button onClick={() => void handleDelete(m.id)} className="rounded-lg p-1 text-muted hover:text-rose-400" title="Delete">
-                              <Trash2 className="h-3 w-3" />
-                            </button>
-                          )}
                         </div>
                       )}
                     </div>
@@ -838,39 +1115,39 @@ export const ChatPage: React.FC<ChatPageProps> = ({
               <div ref={bottomRef} />
             </div>
 
-            {/* Typing indicator */}
-            {activeTypers.length > 0 && (
-              <div className="px-5 pb-1 text-[11px] italic text-cyan-300">
-                {activeTypers.join(', ')} {activeTypers.length === 1 ? 'is' : 'are'} typing…
-              </div>
-            )}
-
             {/* Reply / Edit Banner */}
             {(replyTo || editingMsg) && (
-              <div className="flex items-center justify-between border-t border-vybe bg-white/[0.03] px-4 py-2 text-xs">
-                <span className="truncate text-muted">
-                  {editingMsg ? 'Editing message: ' : `Replying to ${findMemberName(replyTo!.senderId)}: `}
-                  <strong className="text-white">
-                    {(editingMsg?.content || replyTo?.decryptedText || replyTo?.content || '').slice(0, 70)}
-                  </strong>
-                </span>
+              <div className="flex items-center justify-between border-t border-vybe bg-panel px-4 py-2 text-xs">
+                <div className="min-w-0 border-l-[3px] border-[var(--vybe-accent)] pl-2.5">
+                  <p className="font-semibold text-[var(--vybe-accent)]">
+                    {editingMsg ? 'Editing message' : findMemberName(replyTo!.senderId)}
+                  </p>
+                  <p className="truncate text-subtle">
+                    {(editingMsg?.content || replyTo?.decryptedText || replyTo?.content || '').slice(0, 80)}
+                  </p>
+                </div>
                 <button
-                  onClick={() => { setReplyTo(null); setEditingMsg(null); setText(''); }}
-                  className="text-subtle hover:text-white"
+                  onClick={() => {
+                    setReplyTo(null);
+                    setEditingMsg(null);
+                    if (editingMsg) setText('');
+                  }}
+                  className="p-1 text-subtle hover:text-[var(--vybe-text)]"
                 >
                   <X className="h-4 w-4" />
                 </button>
               </div>
             )}
 
-            {/* Popovers */}
+            {/* Simple Emoji Picker */}
             {showEmojiPicker && (
-              <div className="border-t border-vybe bg-slate-950/90 px-4 py-2 flex flex-wrap gap-2">
-                {QUICK_EMOJIS.concat(['😄', '😍', '🤝', '🎯', '💻', '⚡', '🌟', '💯']).map((em) => (
+              <div className="flex flex-wrap gap-1 border-t border-vybe bg-panel px-3 py-2">
+                {EMOJIS.map((em) => (
                   <button
                     key={em}
-                    onClick={() => { setText((t) => t + em); setShowEmojiPicker(false); }}
-                    className="rounded-lg px-2 py-1 text-lg hover:bg-white/10"
+                    type="button"
+                    onClick={() => setText((t) => t + em)}
+                    className="rounded-lg p-1.5 text-xl hover:bg-[var(--vybe-hover)]"
                   >
                     {em}
                   </button>
@@ -878,41 +1155,11 @@ export const ChatPage: React.FC<ChatPageProps> = ({
               </div>
             )}
 
-            {showStickerPicker && (
-              <div className="border-t border-vybe bg-slate-950/95 p-3 space-y-2">
-                <div className="flex flex-wrap gap-2">
-                  {STICKERS.map((s) => (
-                    <button
-                      key={s.id}
-                      onClick={() => {
-                        void sendMessage({ type: 'sticker', content: s.label, stickerMeta: s });
-                        setShowStickerPicker(false);
-                      }}
-                      className={`rounded-xl bg-gradient-to-br ${s.gradient} px-3 py-1.5 text-xs font-bold text-white`}
-                    >
-                      {s.emoji} {s.label}
-                    </button>
-                  ))}
-                </div>
-                <div className="flex gap-2 overflow-x-auto pt-1">
-                  {QUICK_GIFS.map((g) => (
-                    <button
-                      key={g.url}
-                      onClick={() => {
-                        void sendMessage({ type: 'gif', content: g.label, gifUrl: g.url });
-                        setShowStickerPicker(false);
-                      }}
-                      className="shrink-0 overflow-hidden rounded-xl border border-vybe hover:border-cyan-400"
-                    >
-                      <img src={g.url} alt={g.label} className="h-14 w-20 object-cover" />
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {/* Composer */}
-            <form onSubmit={handleSubmitText} className="flex items-center gap-2 border-t border-vybe p-3">
+            {/* WhatsApp-style Composer */}
+            <form
+              onSubmit={handleSubmit}
+              className="pb-safe flex shrink-0 items-center gap-1.5 bg-header px-2 py-2 sm:gap-2 sm:px-3"
+            >
               <input
                 ref={fileInputRef}
                 type="file"
@@ -922,152 +1169,166 @@ export const ChatPage: React.FC<ChatPageProps> = ({
               />
               <button
                 type="button"
+                onClick={() => setShowEmojiPicker((v) => !v)}
+                className="rounded-full p-2 text-muted transition hover:bg-[var(--vybe-hover)]"
+                title="Emoji"
+              >
+                <Smile className="h-5 w-5" />
+              </button>
+              <button
+                type="button"
                 onClick={() => fileInputRef.current?.click()}
-                className="rounded-xl p-2 text-muted transition hover:bg-white/10 hover:text-white"
-                title="Attach files"
+                className="rounded-full p-2 text-muted transition hover:bg-[var(--vybe-hover)]"
+                title="Attach file or photo"
               >
-                <Paperclip className="h-4 w-4" />
-              </button>
-              <button
-                type="button"
-                onClick={() => setShowCodeModal(true)}
-                className="rounded-xl p-2 text-muted transition hover:bg-white/10 hover:text-cyan-300"
-                title="Share code snippet"
-              >
-                <Code2 className="h-4 w-4" />
-              </button>
-              <button
-                type="button"
-                onClick={() => { setShowEmojiPicker(!showEmojiPicker); setShowStickerPicker(false); }}
-                className="rounded-xl p-2 text-muted transition hover:bg-white/10 hover:text-white"
-                title="Emojis"
-              >
-                <Smile className="h-4 w-4" />
-              </button>
-              <button
-                type="button"
-                onClick={() => { setShowStickerPicker(!showStickerPicker); setShowEmojiPicker(false); }}
-                className="hidden rounded-xl border border-vybe px-2 py-1 text-[10px] font-bold text-muted hover:text-white sm:block"
-              >
-                GIF
+                <Paperclip className="h-5 w-5" />
               </button>
 
               <input
+                ref={inputRef}
                 value={text}
-                onChange={(e) => { setText(e.target.value); emitTyping(); }}
-                placeholder={
-                  activeConv.e2eeEnabled && activeConv.peer?.publicKeyJwk
-                    ? 'Send an end-to-end encrypted message…'
-                    : `Message ${activeConv.displayName}…`
-                }
-                className="vybe-input min-w-0 flex-1 rounded-xl px-3.5 py-2.5 text-sm"
+                onChange={(e) => {
+                  setText(e.target.value);
+                  emitTyping();
+                }}
+                placeholder={recording ? 'Recording voice note…' : 'Type a message'}
+                className="vybe-input min-w-0 flex-1 rounded-full px-4 py-2.5 text-[15px]"
               />
 
-              <button
-                type="button"
-                onClick={() => void toggleVoiceRecording()}
-                className={`rounded-xl p-2.5 transition ${
-                  recording ? 'animate-pulse bg-rose-500 text-white' : 'bg-white/5 text-muted hover:text-white'
-                }`}
-                title={recording ? 'Stop & send voice note' : 'Record voice message'}
-              >
-                {recording ? <Square className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
-              </button>
-
-              <button
-                type="submit"
-                disabled={sending || !text.trim()}
-                className="vybe-btn-primary rounded-xl p-2.5 disabled:opacity-40"
-                title="Send"
-              >
-                <Send className="h-4 w-4" />
-              </button>
+              {text.trim() ? (
+                <button
+                  type="submit"
+                  disabled={sending}
+                  className="vybe-btn-primary flex h-10 w-10 shrink-0 items-center justify-center rounded-full disabled:opacity-50"
+                  title="Send"
+                >
+                  <Send className="h-4 w-4" />
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => void toggleVoiceRecording()}
+                  className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full transition ${
+                    recording
+                      ? 'animate-pulse bg-[#f15c6d] text-white'
+                      : 'vybe-btn-primary'
+                  }`}
+                  title={recording ? 'Stop & send voice note' : 'Record voice note'}
+                >
+                  {recording ? <Square className="h-4 w-4" /> : <Mic className="h-5 w-5" />}
+                </button>
+              )}
             </form>
           </>
         )}
-      </div>
+      </section>
 
-      {/* Code Snippet Modal */}
-      {showCodeModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
-          <div className="glass-card w-full max-w-lg rounded-3xl p-5 space-y-3">
-            <div className="flex items-center justify-between">
-              <h3 className="text-base font-bold">Share Code Snippet</h3>
-              <button onClick={() => setShowCodeModal(false)}><X className="h-5 w-5 text-muted" /></button>
+      {/* New Chat Sheet */}
+      {showNewChat && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+          onClick={() => setShowNewChat(false)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="flex max-h-[80vh] w-full max-w-sm flex-col overflow-hidden rounded-2xl border border-vybe bg-panel shadow-2xl"
+          >
+            <div className="flex items-center justify-between bg-header px-4 py-3">
+              <h3 className="text-base font-semibold">New Chat</h3>
+              <button onClick={() => setShowNewChat(false)} className="p-1 text-muted">
+                <X className="h-5 w-5" />
+              </button>
             </div>
-            <div className="grid grid-cols-2 gap-2">
+            <div className="border-b border-vybe p-3">
               <input
-                value={codeTitle}
-                onChange={(e) => setCodeTitle(e.target.value)}
-                placeholder="Snippet title (optional)"
-                className="vybe-input rounded-xl px-3 py-2 text-xs"
+                autoFocus
+                value={newChatQuery}
+                onChange={(e) => setNewChatQuery(e.target.value)}
+                placeholder="Search people…"
+                className="vybe-input w-full rounded-lg px-3 py-2 text-sm"
               />
-              <select
-                value={codeLang}
-                onChange={(e) => setCodeLang(e.target.value)}
-                className="vybe-input rounded-xl px-3 py-2 text-xs"
-              >
-                {['typescript', 'javascript', 'python', 'cpp', 'java', 'sql', 'bash', 'html'].map((l) => (
-                  <option key={l} value={l}>{l}</option>
-                ))}
-              </select>
             </div>
-            <textarea
-              rows={8}
-              value={codeBody}
-              onChange={(e) => setCodeBody(e.target.value)}
-              placeholder="Paste your code here…"
-              className="vybe-input w-full rounded-xl p-3 font-mono text-xs"
-            />
-            <button
-              onClick={() => {
-                if (!codeBody.trim()) return;
-                void sendMessage({
-                  type: 'code',
-                  content: codeBody,
-                  codeMeta: { language: codeLang, title: codeTitle || 'Code Snippet' },
-                });
-                setCodeBody('');
-                setCodeTitle('');
-                setShowCodeModal(false);
-              }}
-              className="vybe-btn-primary w-full rounded-xl py-2.5 text-sm font-semibold"
-            >
-              Send Snippet
-            </button>
+            <div className="flex-1 overflow-y-auto p-2">
+              <button
+                onClick={() => {
+                  setShowNewChat(false);
+                  onOpenCreateGroup();
+                }}
+                className="vybe-row-hover flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left"
+              >
+                <div className="flex h-10 w-10 items-center justify-center rounded-full bg-[var(--vybe-accent)] text-white">
+                  <Users className="h-5 w-5" />
+                </div>
+                <span className="text-sm font-medium">New Group</span>
+              </button>
+              <div className="my-2 border-t border-vybe" />
+              {filteredPeers.length === 0 ? (
+                <p className="py-6 text-center text-xs text-subtle">No contacts found.</p>
+              ) : (
+                filteredPeers.map((p) => (
+                  <button
+                    key={p.id}
+                    onClick={() => void startDm(p)}
+                    className="vybe-row-hover flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left"
+                  >
+                    <AvatarBadge user={p} size="sm" showStatus />
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-medium">{p.displayName}</p>
+                      <p className="truncate text-xs text-subtle">@{p.username}</p>
+                    </div>
+                  </button>
+                ))
+              )}
+            </div>
           </div>
         </div>
       )}
 
       {/* Safety Number Modal */}
       {safetyModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
-          <div className="glass-card w-full max-w-sm rounded-3xl p-6 text-center space-y-3">
-            <ShieldCheck className="mx-auto h-10 w-10 text-emerald-400" />
-            <h3 className="text-lg font-bold">End-to-End Encryption</h3>
-            <p className="text-xs text-muted">
-              Protocol: <code className="text-cyan-300">ECDH-P256 + HKDF-SHA256 + AES-256-GCM</code>. Verify this
-              safety number matches on your friend’s device:
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+          onClick={() => setSafetyModal(null)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-xs space-y-3 rounded-2xl border border-vybe bg-panel p-6 text-center shadow-2xl"
+          >
+            <ShieldCheck className="mx-auto h-10 w-10 text-[var(--vybe-accent)]" />
+            <h3 className="text-base font-semibold">Encryption Safety Number</h3>
+            <p className="text-xs text-subtle">
+              Verify this code matches on your contact’s device for 1-to-1 encrypted messages.
             </p>
-            <div className="rounded-2xl border border-emerald-500/30 bg-emerald-500/10 py-3 font-mono text-sm font-bold tracking-wider text-emerald-200">
+            <div className="rounded-xl bg-[var(--vybe-input)] py-3 font-mono text-sm font-semibold tracking-wider text-[var(--vybe-text)]">
               {safetyModal}
             </div>
-            <button onClick={() => setSafetyModal(null)} className="vybe-btn-primary w-full rounded-xl py-2 text-sm font-semibold">
-              Done
+            <button
+              onClick={() => setSafetyModal(null)}
+              className="vybe-btn-primary w-full rounded-xl py-2 text-sm"
+            >
+              OK
             </button>
           </div>
         </div>
       )}
 
-      {/* Forward modal */}
+      {/* Forward Modal */}
       {forwardMsg && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
-          <div className="glass-card w-full max-w-sm rounded-3xl p-5 space-y-3">
-            <div className="flex items-center justify-between">
-              <h3 className="text-sm font-bold">Forward Message To</h3>
-              <button onClick={() => setForwardMsg(null)}><X className="h-4 w-4 text-muted" /></button>
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+          onClick={() => setForwardMsg(null)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-xs overflow-hidden rounded-2xl border border-vybe bg-panel shadow-2xl"
+          >
+            <div className="flex items-center justify-between bg-header px-4 py-3">
+              <h3 className="text-sm font-semibold">Forward to…</h3>
+              <button onClick={() => setForwardMsg(null)} className="text-muted">
+                <X className="h-4 w-4" />
+              </button>
             </div>
-            <div className="max-h-60 space-y-1 overflow-y-auto">
+            <div className="max-h-64 overflow-y-auto p-2">
               {conversations.map((c) => (
                 <button
                   key={c.id}
@@ -1076,10 +1337,10 @@ export const ChatPage: React.FC<ChatPageProps> = ({
                     toast('Forwarded', `Sent to ${c.displayName}.`, 'success');
                     setForwardMsg(null);
                   }}
-                  className="flex w-full items-center gap-2.5 rounded-xl p-2 text-left text-xs hover:bg-white/10"
+                  className="vybe-row-hover flex w-full items-center gap-2.5 rounded-xl p-2 text-left text-sm"
                 >
                   <AvatarBadge user={c.peer} name={c.displayName} color={c.color} size="xs" />
-                  <span className="truncate font-medium">{c.displayName}</span>
+                  <span className="truncate">{c.displayName}</span>
                 </button>
               ))}
             </div>
@@ -1087,43 +1348,57 @@ export const ChatPage: React.FC<ChatPageProps> = ({
         </div>
       )}
 
-      {/* Inline File Preview Modal */}
+      {/* File Preview Modal */}
       {previewFile && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-md">
-          <div className="glass-card flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-3xl">
-            <div className="flex items-center justify-between border-b border-vybe px-5 py-3">
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-3"
+          onClick={() => setPreviewFile(null)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl bg-panel shadow-2xl"
+          >
+            <div className="flex items-center justify-between bg-header px-4 py-3">
               <div className="min-w-0">
-                <p className="truncate text-sm font-bold">{previewFile.name}</p>
+                <p className="truncate text-sm font-medium">{previewFile.name}</p>
                 <p className="text-[11px] text-subtle">{formatBytes(previewFile.size)}</p>
               </div>
               <div className="flex items-center gap-2">
                 <a
                   href={authenticatedFileUrl(previewFile.url, false)}
                   download={previewFile.name}
-                  className="rounded-xl bg-white/10 px-3 py-1.5 text-xs font-semibold hover:bg-white/20"
+                  className="rounded-lg bg-[var(--vybe-input)] px-3 py-1.5 text-xs font-medium"
                 >
                   Download
                 </a>
-                <button onClick={() => setPreviewFile(null)} className="rounded-lg p-1 text-muted hover:text-white">
+                <button onClick={() => setPreviewFile(null)} className="p-1 text-muted">
                   <X className="h-5 w-5" />
                 </button>
               </div>
             </div>
-            <div className="flex flex-1 items-center justify-center overflow-auto bg-black/40 p-4">
+            <div className="flex flex-1 items-center justify-center overflow-auto bg-black/40 p-3">
               {previewFile.category === 'image' ? (
-                <img src={authenticatedFileUrl(previewFile.url, true)} alt={previewFile.name} className="max-h-[70vh] rounded-xl" />
+                <img
+                  src={authenticatedFileUrl(previewFile.url, true)}
+                  alt={previewFile.name}
+                  className="max-h-[75vh] rounded-lg"
+                />
               ) : previewFile.category === 'pdf' ? (
                 <iframe
                   src={authenticatedFileUrl(previewFile.url, true)}
                   title={previewFile.name}
-                  className="h-[70vh] w-full rounded-xl bg-white"
+                  className="h-[72vh] w-full rounded-lg bg-white"
                 />
               ) : previewFile.category === 'video' ? (
-                <video controls src={authenticatedFileUrl(previewFile.url, true)} className="max-h-[70vh] rounded-xl" />
+                <video
+                  controls
+                  src={authenticatedFileUrl(previewFile.url, true)}
+                  className="max-h-[75vh] rounded-lg"
+                />
               ) : (
-                <div className="text-center text-sm text-muted">
-                  <FileText className="mx-auto mb-2 h-10 w-10 text-cyan-400" />
-                  Inline preview isn’t available for this format. Use Download above.
+                <div className="py-8 text-center text-sm text-subtle">
+                  <FileText className="mx-auto mb-2 h-10 w-10" />
+                  Preview not available. Tap Download above.
                 </div>
               )}
             </div>

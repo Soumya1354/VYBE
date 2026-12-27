@@ -1,9 +1,7 @@
 import React, { useState } from 'react';
-import { motion } from 'framer-motion';
-import { ArrowUpRight, BookOpen, Gamepad2, Lock, ShieldCheck, Video } from 'lucide-react';
+import { Lock, MessageCircle } from 'lucide-react';
 import { useAuthStore } from '@/stores/useAuthStore';
 import { useAppStore } from '@/stores/useAppStore';
-import { VybeScene } from '@/components/three/VybeScene';
 
 export const AuthPage: React.FC = () => {
   const [mode, setMode] = useState<'login' | 'register'>('login');
@@ -14,7 +12,7 @@ export const AuthPage: React.FC = () => {
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const { login, register, loading } = useAuthStore();
-  const { toast, performanceMode2D, togglePerformanceMode2D } = useAppStore();
+  const { toast } = useAppStore();
   const isUnwiredProd = import.meta.env.PROD && !import.meta.env.VITE_API_URL;
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -22,24 +20,25 @@ export const AuthPage: React.FC = () => {
     setError('');
     try {
       if (mode === 'login') {
-        await login(identifier, password);
-        toast('Access granted', 'Connected to VYBE spatial network.', 'success');
+        await login(identifier.trim(), password);
+        toast('Signed in', 'Welcome back to VYBE.', 'success');
       } else {
-        await register({ username, displayName, email, password });
-        toast('Identity created', 'ECDH P-256 keys stored locally on device.', 'success');
+        await register({
+          username: username.trim(),
+          displayName: displayName.trim(),
+          email: email.trim(),
+          password,
+        });
+        toast('Account created', 'You are ready to chat and call.', 'success');
       }
     } catch (err: any) {
       const status = err?.response?.status;
       if (err?.response?.data?.error) {
         setError(err.response.data.error);
       } else if (!err?.response || status === 404 || status === 405 || status === 502) {
-        setError(
-          'Live backend server is not connected to this Vercel URL yet (HTTP ' +
-            (status || 'OFFLINE') +
-            '). Deploy VYBE/server to Render or Railway and set VITE_API_URL & VITE_SOCKET_URL in Vercel.'
-        );
+        setError('Could not reach the server. Please wait a moment and try again.');
       } else {
-        setError('Authentication failed. Check your credentials.');
+        setError('Sign in failed. Please check your username and password.');
       }
     }
   };
@@ -52,115 +51,34 @@ export const AuthPage: React.FC = () => {
   };
 
   return (
-    <div className="vybe-ambient-bg relative flex min-h-screen w-full flex-col justify-between p-4 lg:p-8">
-      {/* Top minimal editorial rail */}
-      <header className="mx-auto flex w-full max-w-7xl items-center justify-between pb-6">
-        <div className="flex items-center gap-3">
-          <div className="flex h-10 w-10 rotate-3 items-center justify-center rounded-xl bg-[#C6F135] font-display text-lg font-bold text-[#09090B] shadow-glow">
-            V
+    <div className="flex min-h-[100dvh] w-full flex-col items-center justify-center bg-[var(--vybe-bg)] p-4">
+      <div className="w-full max-w-sm">
+        {/* Simple Brand Header */}
+        <div className="mb-6 flex flex-col items-center text-center">
+          <div className="mb-3 flex h-14 w-14 items-center justify-center rounded-full bg-[var(--vybe-accent)] text-white shadow-sm">
+            <MessageCircle className="h-7 w-7 fill-current" />
           </div>
-          <div>
-            <p className="font-display text-xl font-bold leading-none tracking-tight">VYBE</p>
-            <p className="vybe-label mt-0.5">Spatial Comm OS // 2026</p>
-          </div>
+          <h1 className="text-2xl font-bold tracking-tight text-[var(--vybe-text)]">VYBE</h1>
+          <p className="mt-1 text-sm text-subtle">Simple messaging, voice &amp; video calls</p>
         </div>
-        <div className="flex items-center gap-3">
-          <span className="hidden items-center gap-2 rounded-full border border-vybe bg-white/[0.03] px-3 py-1.5 font-mono text-[10px] uppercase tracking-widest text-muted sm:inline-flex">
-            <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[#C6F135]" />
-            E2EE // WebRTC // 3D
-          </span>
-          <button
-            onClick={togglePerformanceMode2D}
-            className="rounded-full border border-vybe bg-white/[0.04] px-3.5 py-1.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-muted transition hover:border-[#C6F135]/50 hover:text-white"
-          >
-            {performanceMode2D ? '3D Off' : '3D Live'}
-          </button>
-        </div>
-      </header>
 
-      {/* Main asymmetric editorial hero */}
-      <main className="mx-auto grid w-full max-w-7xl flex-1 grid-cols-1 items-center gap-6 lg:grid-cols-12">
-        {/* Left: Bold typography + HUD Astrolabe */}
-        <motion.div
-          initial={{ opacity: 0, y: 18 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.45 }}
-          className="space-y-6 lg:col-span-7"
-        >
-          <div className="space-y-3">
-            <p className="vybe-label text-[#C6F135]">[01] Beyond flat chat apps</p>
-            <h1 className="font-display text-5xl font-bold leading-[0.95] tracking-tight sm:text-6xl xl:text-7xl">
-              TALK. STUDY.
-              <br />
-              <span className="text-[#C6F135]">PLAY</span>{' '}
-              <span className="text-[#FF5D3A]">SPATIAL.</span>
-            </h1>
-            <p className="max-w-xl text-sm leading-relaxed text-muted sm:text-base">
-              A tactile 3D communication instrument built for exam prep and real-time social play — encrypted DMs,
-              WebRTC video rooms, drag-and-drop file previews, and 10 live multiplayer games.
-            </p>
-          </div>
-
-          {/* Framed 3D Astrolabe */}
-          <div className="glass-card vybe-hud-frame relative h-64 overflow-hidden rounded-3xl sm:h-72">
-            <VybeScene compact performanceMode2D={performanceMode2D} title="ASTROLABE // CORE" accentColor="#C6F135" />
-          </div>
-
-          {/* Crisp spec strip */}
-          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-            {[
-              { icon: Lock, idx: 'A1', label: 'E2EE DMs', sub: 'AES-256-GCM' },
-              { icon: Video, idx: 'B2', label: 'WebRTC', sub: 'Audio + Screen' },
-              { icon: BookOpen, idx: 'C3', label: 'Study OS', sub: '6 CS Channels' },
-              { icon: Gamepad2, idx: 'D4', label: '10 Games', sub: 'Live Socket.IO' },
-            ].map((item) => (
-              <div key={item.idx} className="glass-card rounded-2xl p-3">
-                <div className="mb-1.5 flex items-center justify-between">
-                  <item.icon className="h-3.5 w-3.5 text-[#C6F135]" />
-                  <span className="font-mono text-[9px] text-subtle">{item.idx}</span>
-                </div>
-                <p className="text-xs font-bold">{item.label}</p>
-                <p className="font-mono text-[10px] text-subtle">{item.sub}</p>
-              </div>
-            ))}
-          </div>
-        </motion.div>
-
-        {/* Right: Tactile Carbon Auth Instrument */}
-        <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.45, delay: 0.08 }}
-          className="glass-card vybe-hud-frame rounded-3xl p-6 sm:p-8 lg:col-span-5"
-        >
-          <div className="mb-5 flex items-center justify-between">
-            <span className="vybe-label">Terminal // Auth</span>
-            <span
-              className={`rounded-full px-2.5 py-0.5 font-mono text-[9px] font-bold uppercase ${
-                isUnwiredProd
-                  ? 'bg-[#FF5D3A]/15 text-[#FF5D3A]'
-                  : 'bg-[#C6F135]/15 text-[#C6F135]'
-              }`}
-            >
-              {isUnwiredProd ? 'API Unlinked' : 'Ready'}
-            </span>
-          </div>
-
+        {/* Clean Card */}
+        <div className="rounded-2xl border border-vybe bg-panel p-6 shadow-lg">
           {isUnwiredProd && (
-            <div className="mb-4 rounded-xl border border-[#FF5D3A]/35 bg-[#FF5D3A]/10 px-3.5 py-2.5 text-[11px] leading-relaxed text-[#FFB4A2]">
-              <strong className="font-mono uppercase text-[#FF5D3A]">Backend Not Linked:</strong> Deploy{' '}
-              <code className="text-white">VYBE/server</code> to Render or Railway, then set{' '}
-              <code className="text-white">VITE_API_URL</code> &amp; <code className="text-white">VITE_SOCKET_URL</code>{' '}
-              in Vercel Environment Variables to enable login, live chat, calls &amp; games.
+            <div className="mb-4 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
+              Backend URL is not configured on this deployment yet.
             </div>
           )}
 
-          <div className="mb-6 grid grid-cols-2 gap-1 rounded-2xl border border-vybe bg-black/40 p-1">
+          {/* Simple Tabs */}
+          <div className="mb-5 grid grid-cols-2 rounded-xl bg-[var(--vybe-input)] p-1">
             <button
               type="button"
               onClick={() => { setMode('login'); setError(''); }}
-              className={`rounded-xl py-2.5 font-mono text-xs font-bold uppercase tracking-wider transition ${
-                mode === 'login' ? 'vybe-btn-primary' : 'text-muted hover:text-white'
+              className={`rounded-lg py-2 text-sm font-medium transition ${
+                mode === 'login'
+                  ? 'bg-[var(--vybe-accent)] text-white shadow-sm'
+                  : 'text-muted hover:text-[var(--vybe-text)]'
               }`}
             >
               Sign In
@@ -168,58 +86,61 @@ export const AuthPage: React.FC = () => {
             <button
               type="button"
               onClick={() => { setMode('register'); setError(''); }}
-              className={`rounded-xl py-2.5 font-mono text-xs font-bold uppercase tracking-wider transition ${
-                mode === 'register' ? 'vybe-btn-primary' : 'text-muted hover:text-white'
+              className={`rounded-lg py-2 text-sm font-medium transition ${
+                mode === 'register'
+                  ? 'bg-[var(--vybe-accent)] text-white shadow-sm'
+                  : 'text-muted hover:text-[var(--vybe-text)]'
               }`}
             >
-              Register
+              New Account
             </button>
           </div>
 
-          <form onSubmit={handleSubmit} className="space-y-4">
+          <form onSubmit={handleSubmit} className="space-y-3.5">
             {mode === 'login' ? (
               <div>
-                <label className="vybe-label mb-1.5 block">Email or Handle</label>
+                <label className="mb-1 block text-xs font-medium text-muted">Username or email</label>
                 <input
                   required
+                  autoComplete="username"
                   value={identifier}
                   onChange={(e) => setIdentifier(e.target.value)}
-                  placeholder="aarav or you@university.edu"
+                  placeholder="Enter username or email"
                   className="vybe-input w-full rounded-xl px-3.5 py-2.5 text-sm"
                 />
               </div>
             ) : (
               <>
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  <div>
-                    <label className="vybe-label mb-1.5 block">Display Name</label>
-                    <input
-                      required
-                      value={displayName}
-                      onChange={(e) => setDisplayName(e.target.value)}
-                      placeholder="Soumya Rout"
-                      className="vybe-input w-full rounded-xl px-3.5 py-2.5 text-sm"
-                    />
-                  </div>
-                  <div>
-                    <label className="vybe-label mb-1.5 block">Username</label>
-                    <input
-                      required
-                      value={username}
-                      onChange={(e) => setUsername(e.target.value)}
-                      placeholder="soumya_dev"
-                      className="vybe-input w-full rounded-xl px-3.5 py-2.5 text-sm"
-                    />
-                  </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-muted">Your name</label>
+                  <input
+                    required
+                    value={displayName}
+                    onChange={(e) => setDisplayName(e.target.value)}
+                    placeholder="e.g. Soumya Rout"
+                    className="vybe-input w-full rounded-xl px-3.5 py-2.5 text-sm"
+                  />
                 </div>
                 <div>
-                  <label className="vybe-label mb-1.5 block">Email</label>
+                  <label className="mb-1 block text-xs font-medium text-muted">Username</label>
+                  <input
+                    required
+                    autoComplete="username"
+                    value={username}
+                    onChange={(e) => setUsername(e.target.value)}
+                    placeholder="e.g. soumya"
+                    className="vybe-input w-full rounded-xl px-3.5 py-2.5 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-muted">Email</label>
                   <input
                     required
                     type="email"
+                    autoComplete="email"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
-                    placeholder="you@university.edu"
+                    placeholder="you@example.com"
                     className="vybe-input w-full rounded-xl px-3.5 py-2.5 text-sm"
                   />
                 </div>
@@ -227,54 +148,54 @@ export const AuthPage: React.FC = () => {
             )}
 
             <div>
-              <label className="vybe-label mb-1.5 block">Password</label>
+              <label className="mb-1 block text-xs font-medium text-muted">Password</label>
               <input
                 required
                 type="password"
+                autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
                 minLength={mode === 'register' ? 8 : 1}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                placeholder={mode === 'register' ? 'Minimum 8 characters' : 'Enter password'}
+                placeholder={mode === 'register' ? 'At least 8 characters' : 'Enter password'}
                 className="vybe-input w-full rounded-xl px-3.5 py-2.5 text-sm"
               />
             </div>
 
             {error && (
-              <div className="rounded-xl border border-[#FF5D3A]/40 bg-[#FF5D3A]/10 px-3.5 py-2.5 text-xs text-[#FF8A70]">
-                {error}
-              </div>
+              <p className="rounded-xl bg-[#f15c6d]/15 px-3 py-2 text-xs text-[#ff8b97]">{error}</p>
             )}
 
             <button
               type="submit"
               disabled={loading}
-              className="vybe-btn-primary flex w-full items-center justify-center gap-2 rounded-xl py-3 font-mono text-xs uppercase tracking-widest disabled:opacity-60"
+              className="vybe-btn-primary mt-1 w-full rounded-xl py-2.5 text-sm disabled:opacity-60"
             >
-              {loading ? 'Authenticating…' : mode === 'login' ? 'Enter Spatial OS' : 'Initialize Account'}
-              <ArrowUpRight className="h-4 w-4" />
+              {loading ? 'Please wait…' : mode === 'login' ? 'Sign In' : 'Create Account'}
             </button>
           </form>
 
-          <div className="mt-6 border-t border-vybe pt-4">
-            <div className="mb-2.5 flex items-center gap-2 font-mono text-[10px] uppercase tracking-wider text-subtle">
-              <ShieldCheck className="h-3.5 w-3.5 text-[#C6F135]" />
-              Quick Demo Peers (2 tabs = live call/game!)
-            </div>
+          {/* Subtle quick demo helper */}
+          <div className="mt-5 border-t border-vybe pt-4">
+            <p className="mb-2 text-center text-[11px] text-subtle">Try a demo account:</p>
             <div className="grid grid-cols-3 gap-2">
               {['aarav', 'maya', 'rohan'].map((u) => (
                 <button
                   key={u}
                   type="button"
                   onClick={() => quickFillDemo(u)}
-                  className="rounded-xl border border-vybe bg-white/[0.03] py-2 font-mono text-[11px] font-semibold text-muted transition hover:border-[#C6F135] hover:text-[#C6F135]"
+                  className="rounded-lg bg-[var(--vybe-input)] py-1.5 text-xs font-medium text-muted transition hover:text-[var(--vybe-text)]"
                 >
                   @{u}
                 </button>
               ))}
             </div>
           </div>
-        </motion.div>
-      </main>
+        </div>
+
+        <p className="mt-4 flex items-center justify-center gap-1.5 text-[11px] text-subtle">
+          <Lock className="h-3 w-3" /> Private 1-to-1 chats support end-to-end encryption
+        </p>
+      </div>
     </div>
   );
 };
