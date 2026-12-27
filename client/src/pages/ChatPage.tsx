@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
+  Box,
   Check,
   CheckCheck,
   ChevronDown,
@@ -18,8 +19,10 @@ import {
   Reply,
   Search,
   Send,
+  Settings,
   ShieldCheck,
   Smile,
+  Sparkles,
   Square,
   Trash2,
   Users,
@@ -68,11 +71,29 @@ export const ChatPage: React.FC<ChatPageProps> = ({
     conversations,
     activeConversationId,
     setActiveConversation,
+    setView,
     typingMap,
     presenceMap,
     setActiveCall,
     toast,
   } = useAppStore();
+
+  const [is3D, setIs3D] = useState(() => localStorage.getItem('vybe_chat_3d') !== 'false');
+  const [tilt, setTilt] = useState({ x: 0, y: 0 });
+  const toggle3D = () => {
+    setIs3D((prev) => {
+      const next = !prev;
+      localStorage.setItem('vybe_chat_3d', String(next));
+      return next;
+    });
+  };
+  const handleStageMove = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (!is3D || window.innerWidth < 768) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const px = (e.clientX - rect.left) / rect.width - 0.5;
+    const py = (e.clientY - rect.top) / rect.height - 0.5;
+    setTilt({ x: -py * 2, y: px * 2.2 });
+  };
 
   const [messages, setMessages] = useState<Message[]>([]);
   const [loadingMsgs, setLoadingMsgs] = useState(false);
@@ -506,6 +527,13 @@ export const ChatPage: React.FC<ChatPageProps> = ({
             >
               <MessageSquarePlus className="h-5 w-5" />
             </button>
+            <button
+              onClick={() => setView('settings')}
+              className="rounded-full p-2 text-muted transition hover:bg-[var(--vybe-hover)] hover:text-[var(--vybe-text)] md:hidden"
+              title="Settings"
+            >
+              <Settings className="h-5 w-5" />
+            </button>
           </div>
         </header>
 
@@ -543,6 +571,37 @@ export const ChatPage: React.FC<ChatPageProps> = ({
 
         {/* Conversations */}
         <div className="flex-1 overflow-y-auto">
+          {/* Pinned VYBE AI Assistant row (like Meta AI in WhatsApp) */}
+          {!searchQuery && chatFilter === 'all' && (
+            <button
+              onClick={() => setView('ai')}
+              className="vybe-row-hover flex w-full items-center gap-3 border-b border-vybe/60 px-3.5 py-3 text-left transition"
+            >
+              <div
+                className="vybe-avatar-3d flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-white"
+                style={{
+                  background:
+                    'radial-gradient(circle at 30% 25%, rgba(255,255,255,0.35), transparent 55%), linear-gradient(135deg, #4285f4, #00a884)',
+                }}
+              >
+                <Sparkles className="h-5 w-5" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="flex items-baseline justify-between gap-2">
+                  <p className="truncate text-[15px] font-medium text-[var(--vybe-text)]">
+                    VYBE AI
+                  </p>
+                  <span className="rounded-full bg-accent-soft px-2 py-0.5 text-[10px] font-semibold text-[var(--vybe-accent)]">
+                    Gemini
+                  </span>
+                </div>
+                <p className="mt-0.5 truncate text-[13px] text-subtle">
+                  Ask anything, write code, study help…
+                </p>
+              </div>
+            </button>
+          )}
+
           {sortedConvs.length === 0 ? (
             <div className="flex flex-col items-center justify-center px-6 py-16 text-center">
               <p className="text-sm font-medium text-[var(--vybe-text)]">No chats yet</p>
@@ -616,7 +675,7 @@ export const ChatPage: React.FC<ChatPageProps> = ({
       <section
         className={`${
           activeConv ? 'flex' : 'hidden md:flex'
-        } vybe-chat-wallpaper relative h-full min-w-0 flex-1 flex-col`}
+        } ${is3D ? 'vybe-chat-3d-bg' : 'vybe-chat-wallpaper'} relative h-full min-w-0 flex-1 flex-col`}
       >
         {!activeConv ? (
           <div className="flex h-full flex-col items-center justify-center px-6 text-center">
@@ -637,7 +696,7 @@ export const ChatPage: React.FC<ChatPageProps> = ({
         ) : (
           <>
             {/* Chat Header */}
-            <header className="relative z-20 flex h-16 shrink-0 items-center justify-between gap-2 bg-header px-2.5 sm:px-4">
+            <header className="vybe-header-3d relative z-20 flex h-16 shrink-0 items-center justify-between gap-2 bg-header px-2.5 sm:px-4">
               <div className="flex min-w-0 items-center gap-2">
                 <button
                   onClick={() => setActiveConversation(null)}
@@ -671,6 +730,18 @@ export const ChatPage: React.FC<ChatPageProps> = ({
               </div>
 
               <div className="flex shrink-0 items-center gap-0.5 sm:gap-1">
+                <button
+                  onClick={toggle3D}
+                  className={`mr-0.5 inline-flex items-center gap-1 rounded-full px-2 py-1 text-[11px] font-semibold transition ${
+                    is3D
+                      ? 'bg-accent-soft text-[var(--vybe-accent)] ring-1 ring-[var(--vybe-accent)]/40'
+                      : 'bg-[var(--vybe-input)] text-subtle'
+                  }`}
+                  title="Toggle 3D chat depth"
+                >
+                  <Box className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">3D</span>
+                </button>
                 <button
                   onClick={() => startCall('video')}
                   className="rounded-full p-2 text-muted transition hover:bg-[var(--vybe-hover)] hover:text-[var(--vybe-text)]"
@@ -843,8 +914,22 @@ export const ChatPage: React.FC<ChatPageProps> = ({
               </div>
             )}
 
-            {/* Messages */}
-            <div className="flex-1 space-y-1.5 overflow-y-auto px-3 py-3 sm:px-6 lg:px-12">
+            {/* Messages (3D Spatial Stage) */}
+            <div
+              className={`flex-1 overflow-y-auto px-3 py-3 sm:px-6 lg:px-12 ${
+                is3D ? 'vybe-3d-viewport' : ''
+              }`}
+              onMouseMove={handleStageMove}
+              onMouseLeave={() => setTilt({ x: 0, y: 0 })}
+            >
+              <div
+                className={`flex flex-col space-y-2.5 ${is3D ? 'vybe-3d-plane' : ''}`}
+                style={
+                  is3D
+                    ? { transform: `rotateX(${tilt.x}deg) rotateY(${tilt.y}deg)` }
+                    : undefined
+                }
+              >
               {activeConv.e2eeEnabled && messages.length > 0 && (
                 <div className="mx-auto mb-3 flex w-fit max-w-sm items-center gap-1.5 rounded-lg bg-header/90 px-3 py-1.5 text-center text-[11px] text-subtle shadow-sm">
                   <Lock className="h-3 w-3 shrink-0" />
@@ -876,12 +961,18 @@ export const ChatPage: React.FC<ChatPageProps> = ({
                       className={`flex flex-col ${mine ? 'items-end' : 'items-start'}`}
                     >
                       <div
-                        className={`relative max-w-[85%] rounded-lg px-3 py-1.5 text-[14.5px] leading-snug shadow-sm sm:max-w-[70%] ${
+                        className={`relative max-w-[85%] rounded-xl px-3 py-1.5 text-[14.5px] leading-snug sm:max-w-[70%] ${
+                          isMenuOpen ? 'vybe-bubble-menu-open' : ''
+                        } ${
                           m.deletedAt
                             ? 'bg-header/70 italic text-subtle'
                             : mine
-                              ? 'rounded-tr-none bg-[var(--vybe-bubble-out)] text-[var(--vybe-bubble-out-text)]'
-                              : 'rounded-tl-none bg-[var(--vybe-bubble-in)] text-[var(--vybe-text)]'
+                              ? `rounded-tr-none bg-[var(--vybe-bubble-out)] text-[var(--vybe-bubble-out-text)] ${
+                                  is3D ? 'vybe-bubble-3d-out' : 'shadow-sm'
+                                }`
+                              : `rounded-tl-none bg-[var(--vybe-bubble-in)] text-[var(--vybe-text)] ${
+                                  is3D ? 'vybe-bubble-3d-in' : 'shadow-sm'
+                                }`
                         }`}
                       >
                         {/* Sender name for group chats */}
@@ -1113,6 +1204,7 @@ export const ChatPage: React.FC<ChatPageProps> = ({
                 })
               )}
               <div ref={bottomRef} />
+              </div>
             </div>
 
             {/* Reply / Edit Banner */}
@@ -1158,7 +1250,7 @@ export const ChatPage: React.FC<ChatPageProps> = ({
             {/* WhatsApp-style Composer */}
             <form
               onSubmit={handleSubmit}
-              className="pb-safe flex shrink-0 items-center gap-1.5 bg-header px-2 py-2 sm:gap-2 sm:px-3"
+              className="vybe-composer-3d pb-safe flex shrink-0 items-center gap-1.5 bg-header px-2 py-2 sm:gap-2 sm:px-3"
             >
               <input
                 ref={fileInputRef}

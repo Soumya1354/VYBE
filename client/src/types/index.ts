@@ -4,6 +4,7 @@ export type AccentColor = 'violet' | 'cyan' | 'emerald' | 'rose' | 'amber';
 export type AppView =
   | 'dashboard'
   | 'chat'
+  | 'ai'
   | 'friends'
   | 'groups'
   | 'calls'

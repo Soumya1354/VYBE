@@ -1,11 +1,13 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { MessageCircle, Phone, Settings, Users } from 'lucide-react';
+import { Gamepad2, MessageCircle, Phone, Settings, Sparkles, Users } from 'lucide-react';
 import { useAuthStore } from '@/stores/useAuthStore';
 import { useAppStore } from '@/stores/useAppStore';
 import { api } from '@/lib/api';
 import { getSocket } from '@/lib/socket';
 import { AuthPage } from '@/pages/AuthPage';
 import { ChatPage } from '@/pages/ChatPage';
+import { AiChatPage } from '@/pages/AiChatPage';
+import { GamesPage } from '@/pages/GamesPage';
 import { CallsPage } from '@/pages/CallsPage';
 import { FriendsPage } from '@/pages/FriendsPage';
 import { SettingsPage } from '@/pages/SettingsPage';
@@ -15,13 +17,14 @@ import { AvatarBadge } from '@/components/ui/AvatarBadge';
 import { ToastStack } from '@/components/ui/ToastStack';
 import type { User } from '@/types';
 
-type SimpleTab = 'chat' | 'calls' | 'friends' | 'settings';
+type SimpleTab = 'chat' | 'ai' | 'games' | 'calls' | 'friends' | 'settings';
 
 const NAV_ITEMS: { id: SimpleTab; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
   { id: 'chat', label: 'Chats', icon: MessageCircle },
+  { id: 'ai', label: 'AI', icon: Sparkles },
+  { id: 'games', label: 'Games', icon: Gamepad2 },
   { id: 'calls', label: 'Calls', icon: Phone },
   { id: 'friends', label: 'Contacts', icon: Users },
-  { id: 'settings', label: 'Settings', icon: Settings },
 ];
 
 export default function App() {
@@ -33,6 +36,7 @@ export default function App() {
     setConversations,
     activeConversationId,
     setActiveConversation,
+    activeGameRoomCode,
     setNotifications,
     addNotification,
     setIncomingCall,
@@ -44,9 +48,12 @@ export default function App() {
   const [peers, setPeers] = useState<User[]>([]);
   const [createGroupOpen, setCreateGroupOpen] = useState(false);
 
-  // Keep navigation strictly limited to the 4 simple WhatsApp tabs
   const currentTab: SimpleTab =
-    activeView === 'calls' || activeView === 'friends' || activeView === 'settings'
+    activeView === 'ai' ||
+    activeView === 'games' ||
+    activeView === 'calls' ||
+    activeView === 'friends' ||
+    activeView === 'settings'
       ? activeView
       : 'chat';
 
@@ -68,7 +75,7 @@ export default function App() {
       setConversations(convRes.data.conversations || []);
       setNotifications(notifRes.data.notifications || []);
     } catch {
-      // Quietly retry on next socket event or user action
+      // Quietly retry on next socket event or action
     }
   }, [setConversations, setNotifications]);
 
@@ -110,11 +117,10 @@ export default function App() {
     };
   }, [user?.id, refreshData]);
 
-  // Show loading screen while restoring session
   if (!initialized) {
     return (
       <div className="flex h-[100dvh] flex-col items-center justify-center bg-[var(--vybe-bg)]">
-        <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-[var(--vybe-accent)] text-white">
+        <div className="vybe-avatar-3d mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-[var(--vybe-accent)] text-white">
           <MessageCircle className="h-6 w-6 fill-current" />
         </div>
         <p className="text-sm text-subtle">Loading VYBE…</p>
@@ -131,12 +137,14 @@ export default function App() {
     );
   }
 
-  // On mobile, hide bottom tab bar when inside an open chat conversation so it feels like WhatsApp
-  const hideMobileNav = currentTab === 'chat' && Boolean(activeConversationId);
+  // On mobile, hide bottom bar when inside an open chat or active game room for full-screen focus
+  const hideMobileNav =
+    (currentTab === 'chat' && Boolean(activeConversationId)) ||
+    (currentTab === 'games' && Boolean(activeGameRoomCode));
 
   return (
     <div className="flex h-[100dvh] w-full flex-col overflow-hidden bg-[var(--vybe-bg)] md:flex-row">
-      {/* Desktop slim WhatsApp-style icon rail */}
+      {/* Desktop slim icon rail */}
       <aside className="hidden h-full w-16 shrink-0 flex-col items-center justify-between border-r border-vybe bg-rail py-3 md:flex">
         <div className="flex flex-col items-center gap-2">
           <button
@@ -144,13 +152,13 @@ export default function App() {
               setView('chat');
               setActiveConversation(null);
             }}
-            className="mb-3 flex h-10 w-10 items-center justify-center rounded-full bg-[var(--vybe-accent)] text-white"
+            className="vybe-avatar-3d mb-3 flex h-10 w-10 items-center justify-center rounded-full bg-[var(--vybe-accent)] text-white"
             title="VYBE"
           >
             <MessageCircle className="h-5 w-5 fill-current" />
           </button>
 
-          {NAV_ITEMS.slice(0, 3).map((item) => {
+          {NAV_ITEMS.map((item) => {
             const active = currentTab === item.id;
             return (
               <button
@@ -196,7 +204,7 @@ export default function App() {
         </div>
       </aside>
 
-      {/* Main Content Area */}
+      {/* Main Content */}
       <main className="min-h-0 min-w-0 flex-1 overflow-hidden">
         {currentTab === 'chat' && (
           <ChatPage
@@ -204,6 +212,12 @@ export default function App() {
             onOpenCreateGroup={() => setCreateGroupOpen(true)}
             onRefreshConversations={refreshData}
           />
+        )}
+        {currentTab === 'ai' && <AiChatPage />}
+        {currentTab === 'games' && (
+          <div className="h-full overflow-y-auto bg-panel">
+            <GamesPage peers={peers} />
+          </div>
         )}
         {currentTab === 'calls' && (
           <div className="h-full overflow-y-auto bg-panel">
@@ -222,31 +236,31 @@ export default function App() {
         )}
       </main>
 
-      {/* Mobile Bottom Tab Bar (hidden when inside an active chat) */}
+      {/* Mobile Bottom Tab Bar (5 crisp tabs: Chats, AI, Games, Calls, Contacts) */}
       {!hideMobileNav && (
-        <nav className="pb-safe flex shrink-0 items-center justify-around border-t border-vybe bg-header px-2 pt-1.5 md:hidden">
+        <nav className="vybe-composer-3d pb-safe flex shrink-0 items-center justify-around border-t border-vybe bg-header px-1 pt-1.5 md:hidden">
           {NAV_ITEMS.map((item) => {
             const active = currentTab === item.id;
             return (
               <button
                 key={item.id}
                 onClick={() => setView(item.id)}
-                className="flex min-w-[64px] flex-col items-center gap-0.5 py-1"
+                className="flex min-w-[58px] flex-1 flex-col items-center gap-0.5 py-1"
               >
                 <div
-                  className={`relative flex h-8 w-14 items-center justify-center rounded-full transition ${
+                  className={`relative flex h-8 w-12 items-center justify-center rounded-full transition ${
                     active ? 'bg-accent-soft text-[var(--vybe-accent)]' : 'text-subtle'
                   }`}
                 >
                   <item.icon className="h-5 w-5" />
                   {item.id === 'chat' && totalUnread > 0 && (
-                    <span className="absolute right-2.5 top-0 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[var(--vybe-accent)] px-1 text-[10px] font-bold text-white">
+                    <span className="absolute right-1.5 top-0 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[var(--vybe-accent)] px-1 text-[10px] font-bold text-white">
                       {totalUnread > 9 ? '9+' : totalUnread}
                     </span>
                   )}
                 </div>
                 <span
-                  className={`text-[11px] font-medium ${
+                  className={`text-[10.5px] font-medium ${
                     active ? 'text-[var(--vybe-text)]' : 'text-subtle'
                   }`}
                 >

@@ -58,12 +58,14 @@ export const AvatarBadge: React.FC<AvatarBadgeProps> = ({
         <img
           src={user.avatarUrl}
           alt={displayName}
-          className={`${SIZE_MAP[size]} rounded-full object-cover`}
+          className={`${SIZE_MAP[size]} vybe-avatar-3d rounded-full object-cover`}
         />
       ) : (
         <div
-          className={`${SIZE_MAP[size]} flex items-center justify-center rounded-full font-semibold text-white`}
-          style={{ backgroundColor: bg }}
+          className={`${SIZE_MAP[size]} vybe-avatar-3d flex items-center justify-center rounded-full font-semibold text-white`}
+          style={{
+            background: `radial-gradient(circle at 30% 25%, rgba(255,255,255,0.28), transparent 55%), ${bg}`,
+          }}
         >
           {initials || '?'}
         </div>

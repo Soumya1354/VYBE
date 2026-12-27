@@ -65,6 +65,8 @@ export const env = {
   s3Bucket: process.env.S3_BUCKET || '',
   smtpHost: process.env.SMTP_HOST || '',
   clamavHost: process.env.CLAMAV_HOST || '',
+  geminiApiKey: process.env.GEMINI_API_KEY || '',
+  geminiModel: process.env.GEMINI_MODEL || 'gemini-2.0-flash',
 };
 
 fs.mkdirSync(env.uploadDir, { recursive: true });

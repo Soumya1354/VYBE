@@ -19,6 +19,7 @@ import gameRoutes from './routes/games.js';
 import studyRoutes from './routes/study.js';
 import notificationRoutes from './routes/notifications.js';
 import spaceRoutes from './routes/spaces.js';
+import aiRoutes from './routes/ai.js';
 
 async function bootstrap() {
   await db.init();
@@ -71,6 +72,7 @@ async function bootstrap() {
   app.use('/api/study', studyRoutes);
   app.use('/api/notifications', notificationRoutes);
   app.use('/api/spaces', spaceRoutes);
+  app.use('/api/ai', aiRoutes);
 
   app.use('/api/*', (_req, res) => {
     res.status(404).json({ error: 'API endpoint not found.' });

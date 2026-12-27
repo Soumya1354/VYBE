@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Phone, PhoneIncoming, PhoneMissed, Video } from 'lucide-react';
+import { Phone, PhoneIncoming, PhoneMissed, Settings, Video } from 'lucide-react';
 import { formatDistanceToNow } from 'date-fns';
 import { api } from '@/lib/api';
 import { getSocket } from '@/lib/socket';
@@ -10,7 +10,7 @@ import type { CallRecord, User } from '@/types';
 
 export const CallsPage: React.FC<{ peers: User[] }> = ({ peers }) => {
   const { user } = useAuthStore();
-  const { setActiveCall, toast } = useAppStore();
+  const { setActiveCall, setView, toast } = useAppStore();
   const [history, setHistory] = useState<CallRecord[]>([]);
   const [active, setActive] = useState<CallRecord[]>([]);
 
@@ -63,8 +63,15 @@ export const CallsPage: React.FC<{ peers: User[] }> = ({ peers }) => {
 
   return (
     <div className="mx-auto max-w-2xl pb-8">
-      <header className="sticky top-0 z-10 flex h-16 items-center justify-between border-b border-vybe bg-header px-4">
+      <header className="vybe-header-3d sticky top-0 z-10 flex h-16 items-center justify-between border-b border-vybe bg-header px-4">
         <h1 className="text-xl font-bold text-[var(--vybe-text)]">Calls</h1>
+        <button
+          onClick={() => setView('settings')}
+          className="rounded-full p-2 text-muted hover:bg-[var(--vybe-hover)] md:hidden"
+          title="Settings"
+        >
+          <Settings className="h-5 w-5" />
+        </button>
       </header>
 
       <div className="divide-y divide-[var(--vybe-border)]">
