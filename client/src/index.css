@@ -1,0 +1,235 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* ==========================================================================
+   VYBE — Architectural Carbon Obsidian + Warm Paper Design System
+   Signature Look: Signal Lime (#C6F135) & Solar Coral (#FF5D3A) on Carbon Ink
+   ========================================================================== */
+
+:root,
+[data-theme='dark'] {
+  --vybe-bg: #09090b;
+  --vybe-bg-secondary: #101014;
+  --vybe-surface: rgba(17, 17, 21, 0.86);
+  --vybe-surface-elevated: rgba(24, 24, 30, 0.94);
+  --vybe-border: rgba(245, 243, 238, 0.09);
+  --vybe-border-strong: rgba(245, 243, 238, 0.19);
+  --vybe-text: #f5f3ee;
+  --vybe-text-muted: #a1a1aa;
+  --vybe-text-subtle: #6b6b76;
+  --vybe-input: rgba(12, 12, 15, 0.92);
+  --vybe-dot: rgba(245, 243, 238, 0.075);
+}
+
+[data-theme='light'] {
+  --vybe-bg: #f3f1eb;
+  --vybe-bg-secondary: #faf9f6;
+  --vybe-surface: rgba(255, 255, 255, 0.86);
+  --vybe-surface-elevated: rgba(255, 255, 255, 0.97);
+  --vybe-border: rgba(17, 17, 20, 0.11);
+  --vybe-border-strong: rgba(17, 17, 20, 0.24);
+  --vybe-text: #111114;
+  --vybe-text-muted: #52525b;
+  --vybe-text-subtle: #71717a;
+  --vybe-input: rgba(238, 235, 227, 0.9);
+  --vybe-dot: rgba(17, 17, 20, 0.09);
+}
+
+/* Accent Themes — keeps backend enum keys ('violet' maps to signature Signal Lime!) */
+:root,
+[data-accent='violet'] {
+  --vybe-accent: #c6f135;
+  --vybe-accent-2: #e5ff70;
+  --vybe-accent-ink: #0a0a0c;
+  --vybe-accent-glow: rgba(198, 241, 53, 0.36);
+  --vybe-accent-soft: rgba(198, 241, 53, 0.13);
+}
+[data-accent='cyan'] {
+  --vybe-accent: #4ef2c2;
+  --vybe-accent-2: #5ca9ff;
+  --vybe-accent-ink: #061411;
+  --vybe-accent-glow: rgba(78, 242, 194, 0.36);
+  --vybe-accent-soft: rgba(78, 242, 194, 0.13);
+}
+[data-accent='emerald'] {
+  --vybe-accent: #34d399;
+  --vybe-accent-2: #c6f135;
+  --vybe-accent-ink: #05140e;
+  --vybe-accent-glow: rgba(52, 211, 153, 0.36);
+  --vybe-accent-soft: rgba(52, 211, 153, 0.14);
+}
+[data-accent='rose'] {
+  --vybe-accent: #ff5d3a;
+  --vybe-accent-2: #ff9f43;
+  --vybe-accent-ink: #140703;
+  --vybe-accent-glow: rgba(255, 93, 58, 0.4);
+  --vybe-accent-soft: rgba(255, 93, 58, 0.14);
+}
+[data-accent='amber'] {
+  --vybe-accent: #ffb547;
+  --vybe-accent-2: #ff5d3a;
+  --vybe-accent-ink: #140d03;
+  --vybe-accent-glow: rgba(255, 181, 71, 0.38);
+  --vybe-accent-soft: rgba(255, 181, 71, 0.14);
+}
+
+/* Light-mode legibility tweak for bright accents */
+[data-theme='light'][data-accent='violet'] {
+  --vybe-accent: #82aa00;
+  --vybe-accent-2: #a8d800;
+  --vybe-accent-ink: #ffffff;
+  --vybe-accent-soft: rgba(130, 170, 0, 0.12);
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  background-color: var(--vybe-bg);
+  color: var(--vybe-text);
+  font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+}
+
+h1,
+h2,
+h3,
+.font-display {
+  font-family: 'Space Grotesk', 'Plus Jakarta Sans', system-ui, sans-serif;
+  letter-spacing: -0.025em;
+}
+
+/* Signature architectural dot-grid spatial background with warm dual ambient glow */
+.vybe-ambient-bg {
+  background-color: var(--vybe-bg);
+  background-image:
+    radial-gradient(ellipse 46% 38% at 12% 0%, var(--vybe-accent-soft), transparent 68%),
+    radial-gradient(ellipse 42% 36% at 94% 96%, rgba(255, 93, 58, 0.085), transparent 68%),
+    radial-gradient(var(--vybe-dot) 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 24px 24px;
+  background-position: 0 0, 0 0, 0 0;
+}
+
+/* Detached floating instrument panel */
+.glass-panel {
+  background: var(--vybe-surface);
+  backdrop-filter: blur(22px);
+  -webkit-backdrop-filter: blur(22px);
+  border: 1px solid var(--vybe-border);
+  box-shadow: 0 18px 48px -18px rgba(0, 0, 0, 0.58), inset 0 1px 0 rgba(255, 255, 255, 0.055);
+}
+
+/* Precision architectural bento card */
+.glass-card {
+  position: relative;
+  background: var(--vybe-surface);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border: 1px solid var(--vybe-border);
+  box-shadow: 0 12px 32px -12px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.045);
+  transition: border-color 180ms ease, transform 180ms ease, box-shadow 180ms ease;
+}
+
+.glass-card:hover {
+  border-color: var(--vybe-border-strong);
+}
+
+/* Hardware corner bracket accent for hero / spatial cards */
+.vybe-hud-frame::before,
+.vybe-hud-frame::after {
+  content: '';
+  position: absolute;
+  width: 14px;
+  height: 14px;
+  border-color: var(--vybe-accent);
+  pointer-events: none;
+  z-index: 20;
+  opacity: 0.72;
+}
+.vybe-hud-frame::before {
+  top: 10px;
+  left: 10px;
+  border-top: 2px solid;
+  border-left: 2px solid;
+  border-top-left-radius: 4px;
+}
+.vybe-hud-frame::after {
+  bottom: 10px;
+  right: 10px;
+  border-bottom: 2px solid;
+  border-right: 2px solid;
+  border-bottom-right-radius: 4px;
+}
+
+/* High-contrast tactile solid accent button */
+.vybe-btn-primary {
+  background: linear-gradient(135deg, var(--vybe-accent), var(--vybe-accent-2));
+  color: var(--vybe-accent-ink);
+  font-weight: 700;
+  box-shadow: 0 8px 26px -8px var(--vybe-accent-glow), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+  transition: transform 150ms ease, box-shadow 150ms ease, filter 150ms ease;
+}
+
+.vybe-btn-primary:hover:not(:disabled) {
+  transform: translateY(-1px);
+  filter: brightness(1.04);
+  box-shadow: 0 12px 30px -6px var(--vybe-accent-glow), inset 0 1px 0 rgba(255, 255, 255, 0.45);
+}
+
+.vybe-btn-primary:active:not(:disabled) {
+  transform: translateY(0px) scale(0.985);
+}
+
+.vybe-input {
+  background: var(--vybe-input);
+  border: 1px solid var(--vybe-border);
+  color: var(--vybe-text);
+  transition: border-color 150ms ease, box-shadow 150ms ease;
+}
+
+.vybe-input:focus {
+  outline: none;
+  border-color: var(--vybe-accent);
+  box-shadow: 0 0 0 3px var(--vybe-accent-soft);
+}
+
+/* Monospaced micro HUD label */
+.vybe-label {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 10px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--vybe-text-subtle);
+}
+
+/* Scrollbar */
+::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(161, 161, 170, 0.22);
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(161, 161, 170, 0.42);
+}
+
+.text-muted {
+  color: var(--vybe-text-muted);
+}
+.text-subtle {
+  color: var(--vybe-text-subtle);
+}
+.border-vybe {
+  border-color: var(--vybe-border);
+}
+.text-accent {
+  color: var(--vybe-accent);
+}
+.bg-accent-soft {
+  background-color: var(--vybe-accent-soft);
+}
