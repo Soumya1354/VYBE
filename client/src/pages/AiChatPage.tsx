@@ -149,38 +149,44 @@ export const AiChatPage: React.FC = () => {
   };
 
   const callGeminiDirect = async (history: AiMessage[], key: string): Promise<string> => {
-    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${encodeURIComponent(
-      key
-    )}`;
-    const res = await fetch(endpoint, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        system_instruction: {
-          parts: [
-            {
-              text: 'You are VYBE AI, a helpful, concise, friendly assistant similar to Gemini inside the VYBE chat app. Answer clearly with short paragraphs, bullets, or code blocks when helpful.',
-            },
-          ],
-        },
-        contents: history.slice(-20).map((m) => ({
-          role: m.role,
-          parts: [{ text: m.text }],
-        })),
-        generationConfig: {
-          temperature: 0.7,
-          maxOutputTokens: 2048,
-        },
-      }),
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      throw new Error(data?.error?.message || `Gemini returned HTTP ${res.status}`);
+    const models = ['gemini-3.8-flash', 'gemini-3.5-flash'];
+    let lastError = 'Could not reach Gemini.';
+    for (const model of models) {
+      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
+        model
+      )}:generateContent?key=${encodeURIComponent(key)}`;
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          system_instruction: {
+            parts: [
+              {
+                text: 'You are VYBE AI, a helpful, concise, friendly assistant similar to Gemini inside the VYBE chat app. Answer clearly with short paragraphs, bullets, or code blocks when helpful.',
+              },
+            ],
+          },
+          contents: history.slice(-20).map((m) => ({
+            role: m.role,
+            parts: [{ text: m.text }],
+          })),
+          generationConfig: {
+            temperature: 0.7,
+            maxOutputTokens: 2048,
+          },
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        return (
+          data?.candidates?.[0]?.content?.parts?.map((p: any) => p.text || '').join('').trim() ||
+          'No response received from Gemini.'
+        );
+      }
+      lastError = data?.error?.message || `Gemini returned HTTP ${res.status}`;
+      if (res.status !== 404 && !/no longer available|not found/i.test(lastError)) break;
     }
-    return (
-      data?.candidates?.[0]?.content?.parts?.map((p: any) => p.text || '').join('').trim() ||
-      'No response received from Gemini.'
-    );
+    throw new Error(lastError);
   };
 
   const sendPrompt = async (promptText: string) => {

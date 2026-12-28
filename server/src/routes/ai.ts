@@ -43,47 +43,59 @@ router.post('/chat', requireAuth, async (req, res, next) => {
       return;
     }
 
-    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
-      env.geminiModel
-    )}:generateContent?key=${encodeURIComponent(key)}`;
+    const modelsToTry = Array.from(
+      new Set([env.geminiModel, 'gemini-3.8-flash', 'gemini-3.5-flash'])
+    );
 
-    const upstream = await fetch(endpoint, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        system_instruction: {
-          parts: [
-            {
-              text: 'You are VYBE AI, a helpful, concise, friendly assistant similar to Gemini inside the VYBE chat app. Answer questions clearly, use short paragraphs, bullet points, or code blocks when helpful.',
-            },
-          ],
-        },
-        contents: parsed.data.messages.map((m) => ({
-          role: m.role,
-          parts: [{ text: m.text }],
-        })),
-        generationConfig: {
-          temperature: 0.7,
-          maxOutputTokens: 2048,
-        },
-      }),
-    });
+    let lastMsg = 'Gemini API request failed.';
+    let lastStatus = 502;
+    for (const model of modelsToTry) {
+      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
+        model
+      )}:generateContent?key=${encodeURIComponent(key)}`;
 
-    const data: any = await upstream.json().catch(() => ({}));
-    if (!upstream.ok) {
-      const msg = data?.error?.message || `Gemini API returned HTTP ${upstream.status}.`;
-      res.status(upstream.status === 400 || upstream.status === 403 ? upstream.status : 502).json({
-        error: msg,
-        needsKey: upstream.status === 400 || upstream.status === 403,
+      const upstream = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          system_instruction: {
+            parts: [
+              {
+                text: 'You are VYBE AI, a helpful, concise, friendly assistant similar to Gemini inside the VYBE chat app. Answer questions clearly, use short paragraphs, bullet points, or code blocks when helpful.',
+              },
+            ],
+          },
+          contents: parsed.data.messages.map((m) => ({
+            role: m.role,
+            parts: [{ text: m.text }],
+          })),
+          generationConfig: {
+            temperature: 0.7,
+            maxOutputTokens: 2048,
+          },
+        }),
       });
-      return;
+
+      const data: any = await upstream.json().catch(() => ({}));
+      if (upstream.ok) {
+        const reply =
+          data?.candidates?.[0]?.content?.parts?.map((p: any) => p.text || '').join('').trim() ||
+          'Sorry, I could not generate a response for that.';
+        res.json({ reply, model });
+        return;
+      }
+
+      lastMsg = data?.error?.message || `Gemini API returned HTTP ${upstream.status}.`;
+      lastStatus = upstream.status;
+      const isModelGone =
+        upstream.status === 404 || /no longer available|not found/i.test(lastMsg);
+      if (!isModelGone) break;
     }
 
-    const reply =
-      data?.candidates?.[0]?.content?.parts?.map((p: any) => p.text || '').join('').trim() ||
-      'Sorry, I could not generate a response for that.';
-
-    res.json({ reply, model: env.geminiModel });
+    res.status(lastStatus === 400 || lastStatus === 403 ? lastStatus : 502).json({
+      error: lastMsg,
+      needsKey: lastStatus === 400 || lastStatus === 403,
+    });
   } catch (err) {
     next(err);
   }
