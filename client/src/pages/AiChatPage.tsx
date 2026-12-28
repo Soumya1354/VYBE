@@ -149,7 +149,7 @@ export const AiChatPage: React.FC = () => {
   };
 
   const callGeminiDirect = async (history: AiMessage[], key: string): Promise<string> => {
-    const models = ['gemini-3.8-flash', 'gemini-3.5-flash'];
+    const models = ['gemini-3.8-flash', 'gemini-3.5-flash', 'gemini-2.5-flash', 'gemini-flash-latest'];
     let lastError = 'Could not reach Gemini.';
     for (const model of models) {
       const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
@@ -184,7 +184,12 @@ export const AiChatPage: React.FC = () => {
         );
       }
       lastError = data?.error?.message || `Gemini returned HTTP ${res.status}`;
-      if (res.status !== 404 && !/no longer available|not found/i.test(lastError)) break;
+      const shouldFallback =
+        res.status === 404 ||
+        res.status === 429 ||
+        res.status === 503 ||
+        /no longer available|not found|high demand|overloaded|unavailable/i.test(lastError);
+      if (!shouldFallback) break;
     }
     throw new Error(lastError);
   };

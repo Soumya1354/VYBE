@@ -44,7 +44,13 @@ router.post('/chat', requireAuth, async (req, res, next) => {
     }
 
     const modelsToTry = Array.from(
-      new Set([env.geminiModel, 'gemini-3.8-flash', 'gemini-3.5-flash'])
+      new Set([
+        env.geminiModel,
+        'gemini-3.8-flash',
+        'gemini-3.5-flash',
+        'gemini-2.5-flash',
+        'gemini-flash-latest',
+      ])
     );
 
     let lastMsg = 'Gemini API request failed.';
@@ -87,9 +93,12 @@ router.post('/chat', requireAuth, async (req, res, next) => {
 
       lastMsg = data?.error?.message || `Gemini API returned HTTP ${upstream.status}.`;
       lastStatus = upstream.status;
-      const isModelGone =
-        upstream.status === 404 || /no longer available|not found/i.test(lastMsg);
-      if (!isModelGone) break;
+      const shouldFallback =
+        upstream.status === 404 ||
+        upstream.status === 429 ||
+        upstream.status === 503 ||
+        /no longer available|not found|high demand|overloaded|unavailable/i.test(lastMsg);
+      if (!shouldFallback) break;
     }
 
     res.status(lastStatus === 400 || lastStatus === 403 ? lastStatus : 502).json({
