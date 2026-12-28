@@ -67,6 +67,10 @@ export const env = {
   clamavHost: process.env.CLAMAV_HOST || '',
   geminiApiKey: process.env.GEMINI_API_KEY || '',
   geminiModel: process.env.GEMINI_MODEL || 'gemini-2.0-flash',
+  googleClientId: process.env.GOOGLE_CLIENT_ID || '',
+  twilioAccountSid: process.env.TWILIO_ACCOUNT_SID || '',
+  twilioAuthToken: process.env.TWILIO_AUTH_TOKEN || '',
+  twilioFromNumber: process.env.TWILIO_FROM_NUMBER || '',
 };
 
 fs.mkdirSync(env.uploadDir, { recursive: true });

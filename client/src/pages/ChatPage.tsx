@@ -41,9 +41,10 @@ import {
 import { useAuthStore } from '@/stores/useAuthStore';
 import { useAppStore } from '@/stores/useAppStore';
 import { AvatarBadge } from '@/components/ui/AvatarBadge';
+import { EmojiPicker } from '@/components/chat/EmojiPicker';
+import { GroupInfoModal } from '@/components/modals/GroupInfoModal';
 import type { Conversation, Message, MessageAttachment, User } from '@/types';
 
-const EMOJIS = ['😀', '😂', '😍', '🥰', '😎', '🤔', '😅', '😭', '🙏', '👍', '👎', '❤️', '🔥', '🎉', '✅', '💯', '🤝', '🚀', '☕', '💡'];
 const REACTIONS = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
 
 function formatChatTime(dateStr?: string) {
@@ -110,6 +111,7 @@ export const ChatPage: React.FC<ChatPageProps> = ({
   const [editingMsg, setEditingMsg] = useState<Message | null>(null);
   const [forwardMsg, setForwardMsg] = useState<Message | null>(null);
   const [showEmojiPicker, setShowEmojiPicker] = useState(false);
+  const [showGroupInfo, setShowGroupInfo] = useState(false);
   const [showPinned, setShowPinned] = useState(false);
   const [showMedia, setShowMedia] = useState(false);
   const [safetyModal, setSafetyModal] = useState<string | null>(null);
@@ -528,6 +530,13 @@ export const ChatPage: React.FC<ChatPageProps> = ({
               <MessageSquarePlus className="h-5 w-5" />
             </button>
             <button
+              onClick={() => setView('friends')}
+              className="rounded-full p-2 text-muted transition hover:bg-[var(--vybe-hover)] hover:text-[var(--vybe-text)] md:hidden"
+              title="Contacts"
+            >
+              <Users className="h-5 w-5" />
+            </button>
+            <button
               onClick={() => setView('settings')}
               className="rounded-full p-2 text-muted transition hover:bg-[var(--vybe-hover)] hover:text-[var(--vybe-text)] md:hidden"
               title="Settings"
@@ -705,28 +714,36 @@ export const ChatPage: React.FC<ChatPageProps> = ({
                 >
                   <ArrowLeft className="h-5 w-5" />
                 </button>
-                <AvatarBadge
-                  user={activeConv.peer}
-                  name={activeConv.displayName}
-                  color={activeConv.color}
-                  size="sm"
-                  showStatus={activeConv.type === 'dm'}
-                  statusOverride={peerStatus}
-                />
-                <div className="min-w-0">
-                  <h2 className="truncate text-[15px] font-semibold leading-tight text-[var(--vybe-text)]">
-                    {activeConv.displayName}
-                  </h2>
-                  <p
-                    className={`truncate text-xs ${
-                      activeTypers.length > 0 || peerStatus === 'online'
-                        ? 'text-[var(--vybe-accent)]'
-                        : 'text-subtle'
-                    }`}
-                  >
-                    {subtitle}
-                  </p>
-                </div>
+                <button
+                  type="button"
+                  onClick={() => activeConv.type !== 'dm' && setShowGroupInfo(true)}
+                  className={`flex min-w-0 items-center gap-2 text-left ${
+                    activeConv.type !== 'dm' ? 'cursor-pointer hover:opacity-85' : 'cursor-default'
+                  }`}
+                >
+                  <AvatarBadge
+                    user={activeConv.peer}
+                    name={activeConv.displayName}
+                    color={activeConv.color}
+                    size="sm"
+                    showStatus={activeConv.type === 'dm'}
+                    statusOverride={peerStatus}
+                  />
+                  <div className="min-w-0">
+                    <h2 className="truncate text-[15px] font-semibold leading-tight text-[var(--vybe-text)]">
+                      {activeConv.displayName}
+                    </h2>
+                    <p
+                      className={`truncate text-xs ${
+                        activeTypers.length > 0 || peerStatus === 'online'
+                          ? 'text-[var(--vybe-accent)]'
+                          : 'text-subtle'
+                      }`}
+                    >
+                      {subtitle}
+                    </p>
+                  </div>
+                </button>
               </div>
 
               <div className="flex shrink-0 items-center gap-0.5 sm:gap-1">
@@ -772,6 +789,17 @@ export const ChatPage: React.FC<ChatPageProps> = ({
                       onClick={(e) => e.stopPropagation()}
                       className="absolute right-0 top-11 z-40 w-48 overflow-hidden rounded-xl border border-vybe bg-[var(--vybe-surface-elevated)] py-1.5 shadow-xl"
                     >
+                      {activeConv.type !== 'dm' && (
+                        <button
+                          onClick={() => {
+                            setShowGroupInfo(true);
+                            setShowMoreMenu(false);
+                          }}
+                          className="flex w-full items-center gap-2.5 px-4 py-2 text-left text-sm text-[var(--vybe-text)] hover:bg-[var(--vybe-hover)]"
+                        >
+                          <Users className="h-4 w-4 text-[var(--vybe-accent)]" /> Group info &amp; members
+                        </button>
+                      )}
                       <button
                         onClick={() => {
                           setShowMsgSearch((v) => !v);
@@ -1231,20 +1259,12 @@ export const ChatPage: React.FC<ChatPageProps> = ({
               </div>
             )}
 
-            {/* Simple Emoji Picker */}
+            {/* Full Categorized Searchable Emoji Picker */}
             {showEmojiPicker && (
-              <div className="flex flex-wrap gap-1 border-t border-vybe bg-panel px-3 py-2">
-                {EMOJIS.map((em) => (
-                  <button
-                    key={em}
-                    type="button"
-                    onClick={() => setText((t) => t + em)}
-                    className="rounded-lg p-1.5 text-xl hover:bg-[var(--vybe-hover)]"
-                  >
-                    {em}
-                  </button>
-                ))}
-              </div>
+              <EmojiPicker
+                onSelect={(em) => setText((t) => t + em)}
+                onClose={() => setShowEmojiPicker(false)}
+              />
             )}
 
             {/* WhatsApp-style Composer */}
@@ -1314,6 +1334,15 @@ export const ChatPage: React.FC<ChatPageProps> = ({
           </>
         )}
       </section>
+
+      {activeConv && activeConv.type !== 'dm' && (
+        <GroupInfoModal
+          conversationId={activeConv.id}
+          open={showGroupInfo}
+          onClose={() => setShowGroupInfo(false)}
+          onUpdated={() => void onRefreshConversations()}
+        />
+      )}
 
       {/* New Chat Sheet */}
       {showNewChat && (

@@ -5,6 +5,7 @@ export type AppView =
   | 'dashboard'
   | 'chat'
   | 'ai'
+  | 'music'
   | 'friends'
   | 'groups'
   | 'calls'

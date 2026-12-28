@@ -24,6 +24,7 @@ function emptyDb(): DatabaseSchema {
     studyQuizzes: [],
     gameRooms: [],
     gameHistory: [],
+    otpCodes: [],
     spaceRooms: [
       {
         id: 'space-commons',
@@ -176,130 +177,8 @@ function seedInitialData(db: DatabaseSchema) {
     db.spaceRooms[3].occupantIds = [rohanId];
   }
 
-  if (db.conversations.length === 0) {
-    const subjects = [
-      { id: 'study-dsa', name: 'Data Structures', icon: 'git-branch', color: '#7C5CFF', desc: 'Trees, graphs, dynamic programming, heaps & problem-solving sprints.' },
-      { id: 'study-dbms', name: 'DBMS', icon: 'database', color: '#22D3EE', desc: 'Normalization, SQL queries, indexing, concurrency & ACID properties.' },
-      { id: 'study-os', name: 'Operating Systems', icon: 'cpu', color: '#F59E0B', desc: 'Scheduling, deadlocks, virtual memory, paging & synchronization.' },
-      { id: 'study-cn', name: 'Computer Networks', icon: 'network', color: '#10B981', desc: 'OSI layers, TCP/IP, routing protocols, congestion control & DNS.' },
-      { id: 'study-math', name: 'Mathematics', icon: 'sigma', color: '#F43F5E', desc: 'Discrete math, probability, linear algebra & calculus proofs.' },
-      { id: 'study-prog', name: 'Programming', icon: 'code-2', color: '#8B5CF6', desc: 'C++, Python, TypeScript, debugging & code snippet reviews.' },
-    ];
-
-    const seedMemberIds = db.users.map((u) => u.id);
-    for (const s of subjects) {
-      db.conversations.push({
-        id: s.id,
-        type: 'study',
-        name: s.name,
-        description: s.desc,
-        subject: s.name,
-        icon: s.icon,
-        color: s.color,
-        isPrivate: false,
-        inviteCode: randomCode(6),
-        members: seedMemberIds.map((uid, idx) => ({
-          userId: uid,
-          role: idx === 0 ? 'owner' : 'member',
-          joinedAt: now,
-          lastReadAt: now,
-        })),
-        pinnedMessageIds: [],
-        announcements: [
-          {
-            id: uuidv4(),
-            text: `Welcome to ${s.name}! Pin PYQs, upload lecture PDFs, share code snippets, or jump into a study call.`,
-            authorId: seedMemberIds[0] || 'system',
-            createdAt: now,
-          },
-        ],
-        e2eeEnabled: false,
-        lastMessageAt: now,
-        createdBy: seedMemberIds[0] || 'system',
-        createdAt: now,
-        updatedAt: now,
-      });
-    }
-
-    // Community Hub
-    db.conversations.push({
-      id: 'comm-vybe-hq',
-      type: 'community',
-      name: 'VYBE Campus Hub',
-      description: 'General campus announcements, hackathon teams, events & hangout chat.',
-      icon: 'globe',
-      color: '#7C5CFF',
-      isPrivate: false,
-      inviteCode: 'VYBEHQ',
-      members: seedMemberIds.map((uid, idx) => ({
-        userId: uid,
-        role: idx === 0 ? 'owner' : 'member',
-        joinedAt: now,
-        lastReadAt: now,
-      })),
-      pinnedMessageIds: [],
-      announcements: [
-        {
-          id: uuidv4(),
-          text: 'Tip: Start any 1:1 DM to experience real Web Crypto ECDH + AES-256-GCM end-to-end encrypted chat.',
-          authorId: seedMemberIds[0] || 'system',
-          createdAt: now,
-        },
-      ],
-      e2eeEnabled: false,
-      lastMessageAt: now,
-      createdBy: seedMemberIds[0] || 'system',
-      createdAt: now,
-      updatedAt: now,
-    });
-
-    if (seedMemberIds.length >= 2) {
-      db.messages.push(
-        {
-          id: uuidv4(),
-          conversationId: 'study-dsa',
-          senderId: seedMemberIds[0],
-          type: 'code',
-          content: 'function binarySearch(arr: number[], target: number): number {\n  let l = 0, r = arr.length - 1;\n  while (l <= r) {\n    const mid = l + ((r - l) >> 1);\n    if (arr[mid] === target) return mid;\n    arr[mid] < target ? (l = mid + 1) : (r = mid - 1);\n  }\n  return -1;\n}',
-          codeMeta: { language: 'typescript', title: 'Overflow-safe Binary Search' },
-          attachments: [],
-          reactions: [{ emoji: '🔥', userIds: seedMemberIds.slice(0, 2) }],
-          pinned: true,
-          readBy: seedMemberIds,
-          deliveredTo: seedMemberIds,
-          createdAt: now,
-        },
-        {
-          id: uuidv4(),
-          conversationId: 'study-dbms',
-          senderId: seedMemberIds[1],
-          type: 'text',
-          content: 'Quick exam tip: Remember the difference between 3NF and BCNF — every determinant in BCNF must be a candidate key, whereas 3NF also allows prime attributes on the RHS.',
-          attachments: [],
-          reactions: [{ emoji: '💡', userIds: [seedMemberIds[0]] }],
-          pinned: true,
-          readBy: seedMemberIds,
-          deliveredTo: seedMemberIds,
-          createdAt: now,
-        },
-        {
-          id: uuidv4(),
-          conversationId: 'comm-vybe-hq',
-          senderId: seedMemberIds[0],
-          type: 'text',
-          content: 'Welcome to VYBE! Jump into 3D Spaces, start an encrypted DM, upload exam notes, or challenge friends in the Games arcade.',
-          attachments: [],
-          reactions: [{ emoji: '🚀', userIds: seedMemberIds }],
-          pinned: false,
-          readBy: seedMemberIds,
-          deliveredTo: seedMemberIds,
-          createdAt: now,
-        }
-      );
-      db.conversations.find((c) => c.id === 'study-dsa')!.pinnedMessageIds = [db.messages[0].id];
-      db.conversations.find((c) => c.id === 'study-dbms')!.pinnedMessageIds = [db.messages[1].id];
-    }
-  }
+  // Default starter groups intentionally removed so VYBE starts clean.
+  // Users create their own groups and become group admin.
 
   if (db.studyQuizzes.length === 0) {
     db.studyQuizzes.push(
@@ -393,6 +272,13 @@ class DataStore {
         const existing = await SnapshotModel.findOne({ key: 'vybe-main' }).lean();
         if (existing && (existing as any).payload) {
           this.data = { ...emptyDb(), ...(existing as any).payload };
+          const starterIds = new Set(['study-dsa', 'study-dbms', 'study-os', 'study-cn', 'study-math', 'study-prog', 'comm-vybe-hq']);
+          const before = this.data.conversations.length;
+          this.data.conversations = this.data.conversations.filter((c) => !starterIds.has(c.id));
+          if (this.data.conversations.length !== before) {
+            this.data.messages = this.data.messages.filter((m) => !starterIds.has(m.conversationId));
+            await this.flush();
+          }
         } else {
           seedInitialData(this.data);
           await this.flush();
@@ -412,6 +298,14 @@ class DataStore {
         this.data = { ...emptyDb(), ...JSON.parse(raw) };
       } else {
         seedInitialData(this.data);
+        await this.flush();
+      }
+      // One-time cleanup: remove legacy starter default groups
+      const starterIds = new Set(['study-dsa', 'study-dbms', 'study-os', 'study-cn', 'study-math', 'study-prog', 'comm-vybe-hq']);
+      const before = this.data.conversations.length;
+      this.data.conversations = this.data.conversations.filter((c) => !starterIds.has(c.id));
+      if (this.data.conversations.length !== before) {
+        this.data.messages = this.data.messages.filter((m) => !starterIds.has(m.conversationId));
         await this.flush();
       }
     } catch {
@@ -498,28 +392,19 @@ class DataStore {
     return Boolean(userA?.blockedUserIds.includes(b) || userB?.blockedUserIds.includes(a));
   }
 
-  ensureUserInDefaultChannels(userId: string) {
-    const now = new Date().toISOString();
-    for (const conv of this.data.conversations) {
-      if ((conv.type === 'study' || conv.type === 'community') && !conv.isPrivate) {
-        if (!conv.members.some((m) => m.userId === userId)) {
-          conv.members.push({ userId, role: 'member', joinedAt: now, lastReadAt: now });
-        }
-      }
-    }
+  ensureUserInDefaultChannels(_userId: string) {
+    // No default starter groups — users create or join groups explicitly.
   }
 
   autoFriendWithSeedPeers(userId: string) {
-    // Make newly registered users able to immediately interact with community peers if desired
-    // (only adds pending welcome notification; friendships remain user-controlled!)
     const now = new Date().toISOString();
     this.data.notifications.push({
       id: uuidv4(),
       userId,
       type: 'group_invite',
       title: 'Welcome to VYBE',
-      body: 'You have joined the 6 exam Study Channels and VYBE Campus Hub. Check Friends to connect with peers!',
-      link: { view: 'study' },
+      body: 'Start a 3D chat, ask VYBE AI anything, play games, or create your own group!',
+      link: { view: 'chat' },
       read: false,
       createdAt: now,
     });

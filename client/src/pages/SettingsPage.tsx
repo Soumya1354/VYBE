@@ -1,9 +1,10 @@
 import React, { useState } from 'react';
-import { Check, Download, LogOut, Moon, Sun } from 'lucide-react';
+import { Check, Download, LogOut, Moon, Palette, Sun } from 'lucide-react';
 import { api } from '@/lib/api';
 import { useAuthStore } from '@/stores/useAuthStore';
 import { useAppStore } from '@/stores/useAppStore';
 import { AvatarBadge } from '@/components/ui/AvatarBadge';
+import { AvatarCreator } from '@/components/profile/AvatarCreator';
 import type { PresenceStatus, ThemeMode } from '@/types';
 
 const AVATAR_COLORS = ['#00a884', '#2563eb', '#7c3aed', '#e11d48', '#d97706', '#0d9488'];
@@ -21,6 +22,7 @@ export const SettingsPage: React.FC = () => {
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [showPasswordForm, setShowPasswordForm] = useState(false);
+  const [showAvatarCreator, setShowAvatarCreator] = useState(false);
 
   if (!user) return null;
 
@@ -176,6 +178,19 @@ export const SettingsPage: React.FC = () => {
               <Check className="h-4 w-4" /> {saving ? 'Saving…' : 'Save'}
             </button>
           </div>
+
+          <button
+            type="button"
+            onClick={() => setShowAvatarCreator((v) => !v)}
+            className="flex w-full items-center justify-center gap-2 rounded-xl border border-vybe bg-[var(--vybe-input)] py-2.5 text-sm font-medium text-[var(--vybe-text)] transition hover:border-[var(--vybe-accent)]"
+          >
+            <Palette className="h-4 w-4 text-[var(--vybe-accent)]" />
+            {showAvatarCreator ? 'Hide Avatar Creator' : 'Create / Customize My Avatar'}
+          </button>
+
+          {showAvatarCreator && (
+            <AvatarCreator onSaved={() => setShowAvatarCreator(false)} />
+          )}
         </form>
 
         {/* Appearance */}

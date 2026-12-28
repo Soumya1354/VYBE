@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import crypto from 'crypto';
 import { z } from 'zod';
 import { v4 as uuidv4 } from 'uuid';
 import { db } from '../db/store.js';
@@ -73,6 +74,311 @@ function recordLogin(userId: string, ip: string, userAgent: string, success: boo
     db.data.loginHistory = db.data.loginHistory.slice(0, 1000);
   }
 }
+
+function makeDefaultUser(params: {
+  username: string;
+  displayName: string;
+  email: string;
+  phone?: string;
+  phoneVerified?: boolean;
+  emailVerified?: boolean;
+  authProvider: 'local' | 'google' | 'phone';
+  passwordHash: string;
+  avatarUrl?: string;
+}): UserRecord {
+  const now = new Date().toISOString();
+  const palette = ['#00a884', '#2563eb', '#7c3aed', '#e11d48', '#d97706', '#0d9488'];
+  const primaryColor = palette[Math.floor(Math.random() * palette.length)];
+  return {
+    id: uuidv4(),
+    username: params.username.toLowerCase(),
+    displayName: params.displayName,
+    email: params.email.toLowerCase(),
+    phone: params.phone,
+    phoneVerified: params.phoneVerified ?? false,
+    authProvider: params.authProvider,
+    passwordHash: params.passwordHash,
+    emailVerified: params.emailVerified ?? false,
+    bio: 'New to VYBE — ready to chat, listen & play.',
+    avatarUrl: params.avatarUrl,
+    avatarConfig: {
+      style: 'orb',
+      primaryColor,
+      secondaryColor: primaryColor,
+      accessory: 'none',
+    },
+    status: 'online',
+    customStatus: '',
+    theme: 'dark',
+    accentColor: 'violet',
+    publicKeyJwk: null,
+    privacy: {
+      profileVisibility: 'public',
+      whoCanMessage: 'everyone',
+      whoCanCall: 'everyone',
+      showOnlineStatus: true,
+      showReadReceipts: true,
+      showActivity: true,
+    },
+    notifications: {
+      messages: true,
+      friendRequests: true,
+      calls: true,
+      groups: true,
+      files: true,
+      games: true,
+      mentions: true,
+      soundEnabled: true,
+    },
+    stats: {
+      gamesPlayed: 0,
+      gamesWon: 0,
+      studyMinutes: 0,
+      messagesSent: 0,
+      callsJoined: 0,
+      filesShared: 0,
+    },
+    blockedUserIds: [],
+    createdAt: now,
+    updatedAt: now,
+    lastSeenAt: now,
+  };
+}
+
+function uniqueUsername(base: string): string {
+  const clean = base.toLowerCase().replace(/[^a-z0-9_]/g, '').slice(0, 18) || 'user';
+  let candidate = clean.length >= 3 ? clean : `${clean}_${crypto.randomInt(10, 99)}`;
+  while (db.data.users.some((u) => u.username.toLowerCase() === candidate)) {
+    candidate = `${clean.slice(0, 15)}_${crypto.randomInt(100, 999)}`;
+  }
+  return candidate;
+}
+
+router.get('/providers', (_req, res) => {
+  res.json({
+    googleEnabled: Boolean(env.googleClientId),
+    googleClientId: env.googleClientId || undefined,
+    smsConfigured: Boolean(env.twilioAccountSid && env.twilioAuthToken && env.twilioFromNumber),
+  });
+});
+
+// Real Google ID token verification (requires GOOGLE_CLIENT_ID)
+router.post('/google', authLimiter, async (req, res, next) => {
+  try {
+    const credential = String(req.body?.credential || '').trim();
+    if (!credential) {
+      res.status(400).json({ error: 'Missing Google credential token.' });
+      return;
+    }
+    const verifyRes = await fetch(
+      `https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(credential)}`
+    );
+    const info: any = await verifyRes.json().catch(() => ({}));
+    if (!verifyRes.ok || !info.email) {
+      res.status(401).json({ error: 'Invalid or expired Google sign-in token.' });
+      return;
+    }
+    if (env.googleClientId && info.aud !== env.googleClientId) {
+      res.status(401).json({ error: 'Google token audience mismatch.' });
+      return;
+    }
+
+    const emailLower = String(info.email).toLowerCase();
+    let user = db.data.users.find((u) => u.email.toLowerCase() === emailLower);
+    let isNew = false;
+
+    if (!user) {
+      isNew = true;
+      user = makeDefaultUser({
+        username: uniqueUsername(info.email.split('@')[0] || info.name || 'vybe_user'),
+        displayName: String(info.name || info.email.split('@')[0] || 'Google User').slice(0, 48),
+        email: emailLower,
+        emailVerified: info.email_verified === 'true' || info.email_verified === true,
+        authProvider: 'google',
+        passwordHash: hashPassword(randomToken(32)),
+        avatarUrl: typeof info.picture === 'string' && info.picture.startsWith('https://') ? info.picture : undefined,
+      });
+      db.data.users.push(user);
+      db.autoFriendWithSeedPeers(user.id);
+    } else {
+      user.status = 'online';
+      user.lastSeenAt = new Date().toISOString();
+    }
+
+    const ip = req.ip || req.socket.remoteAddress || 'local';
+    const ua = String(req.headers['user-agent'] || 'Unknown');
+    const { accessToken, refreshToken, session } = createSessionAndTokens(user, ip, ua);
+    recordLogin(user.id, ip, ua, true, isNew ? 'google_register' : 'google_login');
+    db.save();
+
+    res.cookie(REFRESH_COOKIE, refreshToken, cookieOptions);
+    res.json({
+      user: db.toPublicUser(user, user.id),
+      accessToken,
+      sessionId: session.id,
+      isNew,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Phone Number OTP Send
+router.post('/otp/send', authLimiter, async (req, res, next) => {
+  try {
+    const rawPhone = String(req.body?.phone || '').replace(/[\s\-()]/g, '');
+    if (!/^\+?[0-9]{8,15}$/.test(rawPhone)) {
+      res.status(400).json({ error: 'Enter a valid phone number (e.g. +919876543210).' });
+      return;
+    }
+    const phone = rawPhone.startsWith('+') ? rawPhone : `+${rawPhone}`;
+    const code = String(crypto.randomInt(100000, 999999));
+    const now = Date.now();
+    const expiresAt = new Date(now + 5 * 60 * 1000).toISOString();
+
+    if (!db.data.otpCodes) db.data.otpCodes = [];
+    // Replace previous OTP for this phone
+    db.data.otpCodes = db.data.otpCodes.filter(
+      (o) => o.phone !== phone && new Date(o.expiresAt).getTime() > now
+    );
+    db.data.otpCodes.push({
+      id: uuidv4(),
+      phone,
+      codeHash: sha256(code),
+      expiresAt,
+      attempts: 0,
+    });
+    db.save();
+
+    const smsConfigured = Boolean(env.twilioAccountSid && env.twilioAuthToken && env.twilioFromNumber);
+    if (smsConfigured) {
+      const auth = Buffer.from(`${env.twilioAccountSid}:${env.twilioAuthToken}`).toString('base64');
+      const form = new URLSearchParams({
+        To: phone,
+        From: env.twilioFromNumber,
+        Body: `Your VYBE verification code is: ${code}. Valid for 5 minutes.`,
+      });
+      const twilioRes = await fetch(
+        `https://api.twilio.com/2010-04-01/Accounts/${env.twilioAccountSid}/Messages.json`,
+        {
+          method: 'POST',
+          headers: {
+            Authorization: `Basic ${auth}`,
+            'Content-Type': 'application/x-www-form-urlencoded',
+          },
+          body: form.toString(),
+        }
+      );
+      if (!twilioRes.ok) {
+        const tErr: any = await twilioRes.json().catch(() => ({}));
+        res.status(502).json({ error: tErr?.message || 'Failed to send SMS OTP via Twilio.' });
+        return;
+      }
+      res.json({
+        ok: true,
+        phone,
+        deliveryMode: 'sms',
+        expiresInSec: 300,
+        existingUser: db.data.users.some((u) => u.phone === phone),
+      });
+      return;
+    }
+
+    // No SMS provider configured: honestly return preview OTP for testing
+    res.json({
+      ok: true,
+      phone,
+      deliveryMode: 'dev-preview',
+      previewOtp: code,
+      expiresInSec: 300,
+      existingUser: db.data.users.some((u) => u.phone === phone),
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Phone Number OTP Verify (one-time register OR login)
+router.post('/otp/verify', authLimiter, (req, res, next) => {
+  try {
+    const rawPhone = String(req.body?.phone || '').replace(/[\s\-()]/g, '');
+    const phone = rawPhone.startsWith('+') ? rawPhone : `+${rawPhone}`;
+    const code = String(req.body?.code || '').trim();
+    const displayName = String(req.body?.displayName || '').trim();
+    const email = String(req.body?.email || '').trim().toLowerCase();
+
+    if (!/^\+[0-9]{8,15}$/.test(phone) || !/^[0-9]{6}$/.test(code)) {
+      res.status(400).json({ error: 'Enter a valid phone number and 6-digit OTP code.' });
+      return;
+    }
+
+    const record = (db.data.otpCodes || []).find((o) => o.phone === phone);
+    if (!record || new Date(record.expiresAt).getTime() < Date.now()) {
+      res.status(400).json({ error: 'OTP expired or not found. Please request a new code.' });
+      return;
+    }
+    if (record.attempts >= 5) {
+      res.status(429).json({ error: 'Too many invalid OTP attempts. Request a new code.' });
+      return;
+    }
+
+    const a = Buffer.from(record.codeHash, 'hex');
+    const b = Buffer.from(sha256(code), 'hex');
+    if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+      record.attempts += 1;
+      db.save();
+      res.status(401).json({ error: 'Incorrect OTP code. Please try again.' });
+      return;
+    }
+
+    // Consume OTP
+    db.data.otpCodes = (db.data.otpCodes || []).filter((o) => o.phone !== phone);
+
+    let user = db.data.users.find((u) => u.phone === phone);
+    let isNew = false;
+
+    if (!user) {
+      isNew = true;
+      const safeName = displayName.length >= 2 ? displayName.slice(0, 48) : `User ${phone.slice(-4)}`;
+      const safeEmail =
+        email && email.includes('@') && !db.data.users.some((u) => u.email.toLowerCase() === email)
+          ? email
+          : `${phone.replace('+', 'p')}@phone.vybe.app`;
+      user = makeDefaultUser({
+        username: uniqueUsername(safeName.replace(/\s+/g, '_') || `user_${phone.slice(-4)}`),
+        displayName: safeName,
+        email: safeEmail,
+        phone,
+        phoneVerified: true,
+        emailVerified: false,
+        authProvider: 'phone',
+        passwordHash: hashPassword(randomToken(32)),
+      });
+      db.data.users.push(user);
+      db.autoFriendWithSeedPeers(user.id);
+    } else {
+      user.phoneVerified = true;
+      user.status = 'online';
+      user.lastSeenAt = new Date().toISOString();
+    }
+
+    const ip = req.ip || req.socket.remoteAddress || 'local';
+    const ua = String(req.headers['user-agent'] || 'Unknown');
+    const { accessToken, refreshToken, session } = createSessionAndTokens(user, ip, ua);
+    recordLogin(user.id, ip, ua, true, isNew ? 'otp_register' : 'otp_login');
+    db.save();
+
+    res.cookie(REFRESH_COOKIE, refreshToken, cookieOptions);
+    res.json({
+      user: db.toPublicUser(user, user.id),
+      accessToken,
+      sessionId: session.id,
+      isNew,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
 
 router.post('/register', authLimiter, (req, res, next) => {
   try {

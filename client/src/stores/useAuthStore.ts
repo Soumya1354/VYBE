@@ -13,6 +13,8 @@ interface AuthState {
   init: () => Promise<void>;
   login: (identifier: string, password: string) => Promise<void>;
   register: (payload: { username: string; displayName: string; email: string; password: string }) => Promise<void>;
+  loginWithGoogle: (credential: string) => Promise<boolean>;
+  verifyOtp: (payload: { phone: string; code: string; displayName?: string; email?: string }) => Promise<boolean>;
   logout: () => Promise<void>;
   updateUser: (patch: Partial<User>) => void;
   applyAppearance: (theme: ThemeMode, accent: AccentColor) => void;
@@ -103,6 +105,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       const res = await api.post('/auth/register', payload);
       setAccessToken(res.data.accessToken);
       const user: User = res.data.user;
+      localStorage.setItem('vybe_has_registered', 'true');
       syncDomAppearance(user.theme || 'dark', user.accentColor || 'violet');
       set({
         user,
@@ -112,6 +115,42 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       });
       connectSocket();
       void setupE2EEKeys(user);
+    } catch (err) {
+      set({ loading: false });
+      throw err;
+    }
+  },
+
+  loginWithGoogle: async (credential) => {
+    set({ loading: true });
+    try {
+      const res = await api.post('/auth/google', { credential });
+      setAccessToken(res.data.accessToken);
+      const user: User = res.data.user;
+      localStorage.setItem('vybe_has_registered', 'true');
+      syncDomAppearance(user.theme || 'dark', user.accentColor || 'violet');
+      set({ user, sessionId: res.data.sessionId, loading: false, devVerificationToken: null });
+      connectSocket();
+      void setupE2EEKeys(user);
+      return Boolean(res.data.isNew);
+    } catch (err) {
+      set({ loading: false });
+      throw err;
+    }
+  },
+
+  verifyOtp: async (payload) => {
+    set({ loading: true });
+    try {
+      const res = await api.post('/auth/otp/verify', payload);
+      setAccessToken(res.data.accessToken);
+      const user: User = res.data.user;
+      localStorage.setItem('vybe_has_registered', 'true');
+      syncDomAppearance(user.theme || 'dark', user.accentColor || 'violet');
+      set({ user, sessionId: res.data.sessionId, loading: false, devVerificationToken: null });
+      connectSocket();
+      void setupE2EEKeys(user);
+      return Boolean(res.data.isNew);
     } catch (err) {
       set({ loading: false });
       throw err;

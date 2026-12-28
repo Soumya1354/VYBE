@@ -45,6 +45,9 @@ export interface UserRecord {
   username: string;
   displayName: string;
   email: string;
+  phone?: string;
+  phoneVerified?: boolean;
+  authProvider?: 'local' | 'google' | 'phone';
   passwordHash: string;
   emailVerified: boolean;
   emailVerifyToken?: string;
@@ -311,6 +314,14 @@ export interface SpaceRoomRecord {
   occupantIds: string[];
 }
 
+export interface OtpRecord {
+  id: string;
+  phone: string;
+  codeHash: string;
+  expiresAt: string;
+  attempts: number;
+}
+
 export interface DatabaseSchema {
   users: UserRecord[];
   sessions: SessionRecord[];
@@ -326,4 +337,5 @@ export interface DatabaseSchema {
   gameRooms: GameRoomRecord[];
   gameHistory: GameHistoryEntry[];
   spaceRooms: SpaceRoomRecord[];
+  otpCodes?: OtpRecord[];
 }

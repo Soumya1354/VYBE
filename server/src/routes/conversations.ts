@@ -215,6 +215,100 @@ router.post('/join', requireAuth, (req: AuthRequest, res) => {
   res.json({ conversation: enrichConversation(conv, uid) });
 });
 
+// Group Info & Admin Member Directory (admin/owner sees email & phone of joined members)
+router.get('/:id/members', requireAuth, (req: AuthRequest, res) => {
+  const conv = assertMember(req.params.id, req.userId!);
+  if (!conv) {
+    res.status(404).json({ error: 'Conversation not found or access denied.' });
+    return;
+  }
+  const me = conv.members.find((m) => m.userId === req.userId);
+  const isAdmin = me?.role === 'owner' || me?.role === 'admin' || conv.createdBy === req.userId;
+
+  const members = conv.members
+    .map((m) => {
+      const u = db.data.users.find((x) => x.id === m.userId);
+      if (!u) return null;
+      const pub = db.toPublicUser(u, req.userId);
+      return {
+        id: u.id,
+        username: u.username,
+        displayName: u.displayName,
+        avatarUrl: u.avatarUrl,
+        avatarConfig: u.avatarConfig,
+        status: pub.status,
+        role: m.role,
+        joinedAt: m.joinedAt,
+        ...(isAdmin ? { email: u.email, phone: u.phone || null } : {}),
+      };
+    })
+    .filter(Boolean);
+
+  res.json({
+    conversationId: conv.id,
+    name: conv.name,
+    type: conv.type,
+    inviteCode: conv.inviteCode,
+    totalMembers: members.length,
+    isAdmin,
+    myRole: me?.role || 'member',
+    createdAt: conv.createdAt,
+    members,
+  });
+});
+
+// Group Admin: Remove member
+router.delete('/:id/members/:memberId', requireAuth, (req: AuthRequest, res) => {
+  const conv = assertMember(req.params.id, req.userId!);
+  if (!conv || conv.type === 'dm') {
+    res.status(404).json({ error: 'Group not found.' });
+    return;
+  }
+  const me = conv.members.find((m) => m.userId === req.userId);
+  const isAdmin = me?.role === 'owner' || me?.role === 'admin' || conv.createdBy === req.userId;
+  if (!isAdmin) {
+    res.status(403).json({ error: 'Only group admins can remove members.' });
+    return;
+  }
+  const targetId = String(req.params.memberId);
+  const target = conv.members.find((m) => m.userId === targetId);
+  if (!target) {
+    res.status(404).json({ error: 'Member not found.' });
+    return;
+  }
+  if (target.role === 'owner' && targetId !== req.userId) {
+    res.status(403).json({ error: 'Cannot remove the group owner.' });
+    return;
+  }
+  conv.members = conv.members.filter((m) => m.userId !== targetId);
+  conv.updatedAt = new Date().toISOString();
+  db.save();
+  res.json({ ok: true, totalMembers: conv.members.length });
+});
+
+// Group Owner: Promote/demote admin
+router.post('/:id/members/:memberId/role', requireAuth, (req: AuthRequest, res) => {
+  const conv = assertMember(req.params.id, req.userId!);
+  if (!conv || conv.type === 'dm') {
+    res.status(404).json({ error: 'Group not found.' });
+    return;
+  }
+  const me = conv.members.find((m) => m.userId === req.userId);
+  if (me?.role !== 'owner' && conv.createdBy !== req.userId) {
+    res.status(403).json({ error: 'Only the group owner can change admin roles.' });
+    return;
+  }
+  const target = conv.members.find((m) => m.userId === String(req.params.memberId));
+  if (!target || target.role === 'owner') {
+    res.status(400).json({ error: 'Cannot change role for this member.' });
+    return;
+  }
+  target.role = req.body?.role === 'admin' ? 'admin' : 'member';
+  conv.updatedAt = new Date().toISOString();
+  db.save();
+  res.json({ ok: true, role: target.role });
+});
+
 router.get('/:id/messages', requireAuth, (req: AuthRequest, res) => {
   const conv = assertMember(req.params.id, req.userId!);
   if (!conv) {

@@ -14,7 +14,21 @@ const updateProfileSchema = z.object({
   status: z.enum(['online', 'idle', 'dnd', 'offline']).optional(),
   theme: z.enum(['dark', 'light']).optional(),
   accentColor: z.enum(['violet', 'cyan', 'emerald', 'rose', 'amber']).optional(),
-  avatarUrl: z.string().max(500).optional(),
+  avatarUrl: z
+    .string()
+    .max(25000)
+    .refine(
+      (v) =>
+        v === '' ||
+        v.startsWith('https://') ||
+        v.startsWith('http://') ||
+        v.startsWith('data:image/svg+xml') ||
+        v.startsWith('data:image/png;base64,') ||
+        v.startsWith('data:image/jpeg;base64,') ||
+        v.startsWith('data:image/webp;base64,'),
+      'Invalid avatar URL or image data'
+    )
+    .optional(),
   avatarConfig: z
     .object({
       style: z.enum(['orb', 'crystal', 'bot', 'halo']),
