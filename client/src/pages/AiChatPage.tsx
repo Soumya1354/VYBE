@@ -203,7 +203,7 @@ export const AiChatPage: React.FC = () => {
     setMessages((prev) => [...prev, userMsg]);
     setInput('');
 
-    if (!hasReadyKey) {
+    if (!userApiKey.trim() && serverConfigured === false) {
       setMessages((prev) => [
         ...prev,
         {
@@ -223,13 +223,15 @@ export const AiChatPage: React.FC = () => {
     try {
       let reply = '';
       if (userApiKey.trim()) {
-        // Direct browser call works immediately with user's key (even before Render redeploy)
+        // Direct browser call works immediately with user's key
         reply = await callGeminiDirect(nextHistory, userApiKey.trim());
       } else {
+        // Always attempt server route when status is still loading or configured
         const res = await api.post('/ai/chat', {
           messages: nextHistory.slice(-20).map((m) => ({ role: m.role, text: m.text })),
         });
         reply = res.data.reply;
+        setServerConfigured(true);
       }
 
       setMessages((prev) => [
@@ -242,6 +244,11 @@ export const AiChatPage: React.FC = () => {
         },
       ]);
     } catch (err: any) {
+      if (err?.response?.data?.needsKey) {
+        setServerConfigured(false);
+        setKeyDraft(userApiKey);
+        setShowKeyModal(true);
+      }
       const msg =
         err?.response?.data?.error ||
         err?.message ||
@@ -308,7 +315,13 @@ export const AiChatPage: React.FC = () => {
               VYBE AI
             </h1>
             <p className="truncate text-xs text-[var(--vybe-accent)]">
-              {loading ? 'thinking…' : hasReadyKey ? 'Gemini ready' : 'Add Gemini key to activate'}
+              {loading
+                ? 'thinking…'
+                : hasReadyKey
+                  ? 'Gemini ready'
+                  : serverConfigured === null
+                    ? 'Connecting…'
+                    : 'Add Gemini key to activate'}
             </p>
           </div>
         </div>
@@ -350,7 +363,7 @@ export const AiChatPage: React.FC = () => {
       </header>
 
       {/* Setup Banner if no API key yet */}
-      {!hasReadyKey && (
+      {!hasReadyKey && serverConfigured === false && (
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-vybe bg-panel/95 px-4 py-2.5 text-xs">
           <span className="text-muted">
             Connect a free <strong className="text-[var(--vybe-text)]">Gemini API key</strong> to answer any question live.
